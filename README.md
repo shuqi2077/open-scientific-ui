@@ -211,6 +211,8 @@ const svgBlob = exportFigureSvg(svgElement);
 const pngBlob = await exportFigurePng(svgElement, 2); // 2× Retina PNG
 ```
 
-## License
+## License & Contributing
 
 **MIT-NC** (MIT Non-Commercial License) — free for personal, academic, educational, and non-commercial use; commercial use requires a separate written commercial license. See [LICENSE](./LICENSE) and [NOTICE.md](./NOTICE.md) for third-party notices (`@dagrejs/dagre`, `openchemlib`).
+
+Contributions are welcome — by submitting a Pull Request, you agree to the Contributor License Agreement in [CONTRIBUTING.md](./CONTRIBUTING.md).

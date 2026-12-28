@@ -170,6 +170,8 @@ const svgBlob = exportFigureSvg(svgElement);
 const pngBlob = await exportFigurePng(svgElement, 2); // 2× 高清 PNG
 ```
 
-## 开源许可
+## 开源许可与贡献协议
 
 **MIT-NC**（MIT 非商业开源协议）——个人、学术、教育及非商业用途免费开放；商业使用需另行获得书面商业授权。详见 [LICENSE](./LICENSE) 与第三方依赖声明 [NOTICE.md](./NOTICE.md)。
+
+欢迎提交 PR 参与共建；向本仓库提交贡献即视为同意 [CONTRIBUTING.md](./CONTRIBUTING.md) 中的贡献者许可协议（CLA）。
