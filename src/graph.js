@@ -463,6 +463,59 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
     if (!moved) break;
   }
 
+  // On narrow/mobile screens (< 560px), fold 3+ column Place grids into <=2 column vertical bands
+  // while keeping 2-column compartments intact inside a single band.
+  if (compact) {
+    let rawCols = 0;
+    for (let i = 0; i < n; i++) {
+      if (coords[i]) rawCols = Math.max(rawCols, coords[i].col + 1);
+    }
+    if (rawCols >= 3) {
+      const twoColStarts = new Set();
+      for (let i = 0; i < regions.length; i++) {
+        let minC = Infinity, maxC = -Infinity;
+        for (const m of regionNodeSets[i]) {
+          if (!coords[m]) continue;
+          minC = Math.min(minC, coords[m].col);
+          maxC = Math.max(maxC, coords[m].col);
+        }
+        if (Number.isFinite(minC) && maxC - minC === 1) twoColStarts.add(minC);
+      }
+      /** @type {[number, number][]} */
+      const bands = [];
+      let c = 0;
+      while (c < rawCols) {
+        if (c + 1 < rawCols && twoColStarts.has(c + 1)) {
+          bands.push([c, c]);
+          c += 1;
+        } else {
+          const endC = Math.min(c + 1, rawCols - 1);
+          bands.push([c, endC]);
+          c = endC + 1;
+        }
+      }
+      let rowOffset = 0;
+      for (const [startC, endC] of bands) {
+        let minR = Infinity, maxR = -Infinity;
+        for (let i = 0; i < n; i++) {
+          const ci = coords[i];
+          if (ci && ci.col >= startC && ci.col <= endC) {
+            minR = Math.min(minR, ci.row);
+            maxR = Math.max(maxR, ci.row);
+          }
+        }
+        if (!Number.isFinite(minR)) continue;
+        for (let i = 0; i < n; i++) {
+          const ci = coords[i];
+          if (ci && ci.col >= startC && ci.col <= endC) {
+            coords[i] = {col: ci.col - startC, row: rowOffset + (ci.row - minR)};
+          }
+        }
+        rowOffset += (maxR - minR + 1);
+      }
+    }
+  }
+
   // Group nodes by (col, row) cell so duplicate placements stack cleanly without overlapping
   /** @type {Map<string, number[]>} */
   const cells = new Map();
@@ -569,6 +622,45 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
       corridorLanes[gapRow].push(eIdx);
       gutterTraffic[enterGap]++;
       gutterTraffic[exitGap]++;
+    });
+  }
+
+  // Detect multi-row edges (|rowA - rowB| > 1) that would cross occupied intermediate rows and route via vertical channels
+  /** @type {Map<number, {channel: 'left'|'right'|'gap', gapCol: number, dirY: number, turnGapRow: number}>} */
+  const verticalBypass = new Map();
+  /** @type {Map<string, number[]>} */
+  const verticalLanes = new Map();
+  const addVertLane = (key, idx) => {
+    const list = verticalLanes.get(key) ?? [];
+    list.push(idx);
+    verticalLanes.set(key, list);
+  };
+  if (numRows >= 3) {
+    edges.forEach((e, eIdx) => {
+      if (corridorBypass.has(eIdx)) return;
+      const a = coords[e.from], b = coords[e.to];
+      if (!a || !b || Math.abs(a.row - b.row) <= 1) return;
+      const minC = Math.min(a.col, b.col), maxC = Math.max(a.col, b.col);
+      const minR = Math.min(a.row, b.row), maxR = Math.max(a.row, b.row);
+      let blocked = false;
+      for (let r = minR + 1; r < maxR && !blocked; r++) {
+        for (let c = minC; c <= maxC; c++) {
+          if (cells.has(`${c}:${r}`)) { blocked = true; break; }
+        }
+      }
+      if (!blocked) return;
+      const dirY = b.row > a.row ? 1 : -1;
+      const turnGapRow = dirY > 0 ? b.row - 1 : b.row;
+      if (a.col !== b.col) {
+        const gapCol = Math.min(a.col, b.col);
+        verticalBypass.set(eIdx, {channel: 'gap', gapCol, dirY, turnGapRow});
+        addVertLane(`gap:${gapCol}`, eIdx);
+        gutterTraffic[gapCol]++;
+      } else {
+        const channel = a.col === 0 ? 'left' : 'right';
+        verticalBypass.set(eIdx, {channel, gapCol: -1, dirY, turnGapRow});
+        addVertLane(channel, eIdx);
+      }
     });
   }
 
@@ -685,6 +777,42 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
       // Stagger initial label anchor along the horizontal corridor when multiple lanes share the gap
       const frac = lanes.length === 1 ? 0.5 : 0.34 + (laneIdx / Math.max(1, lanes.length - 1)) * 0.32;
       return {x: xEnter + (xExit - xEnter) * frac, y: laneY, points};
+    }
+
+    const vBypass = verticalBypass.get(eIdx);
+    if (vBypass) {
+      const {channel, gapCol, turnGapRow} = vBypass;
+      const laneKey = channel === 'gap' ? `gap:${gapCol}` : channel;
+      const lanes = verticalLanes.get(laneKey) ?? [eIdx];
+      const laneIdx = lanes.indexOf(eIdx);
+      const spread = (laneIdx - (lanes.length - 1) / 2) * 9;
+      let laneX;
+      if (channel === 'gap') {
+        const gapMid = (colCenter[gapCol] + colW[gapCol] / 2 + colCenter[gapCol + 1] - colW[gapCol + 1] / 2) / 2;
+        laneX = gapMid + spread;
+      } else if (channel === 'left') {
+        const leftWall = colCenter[0] - colW[0] / 2 - 24;
+        laneX = leftWall - laneIdx * 11;
+      } else {
+        const lastC = numCols - 1;
+        const rightWall = colCenter[lastC] + colW[lastC] / 2 + 24;
+        laneX = rightWall + laneIdx * 11;
+      }
+      const turnTop = rowCenter[turnGapRow] + rowH[turnGapRow] / 2;
+      const turnBot = rowCenter[turnGapRow + 1] - rowH[turnGapRow + 1] / 2;
+      const turnY = turnTop + ((laneIdx + 1) / (lanes.length + 1)) * (turnBot - turnTop);
+      const targetX = b.x + Math.max(-b.width * 0.32, Math.min(b.width * 0.32, (laneX - b.x) * 0.35));
+      const p0 = boxExit(a, laneX, a.y);
+      const pEnd = boxExit(b, targetX, turnY);
+      const points = [
+        p0,
+        {x: laneX, y: a.y},
+        {x: laneX, y: turnY},
+        {x: targetX, y: turnY},
+        pEnd,
+      ];
+      const midY = a.y + (turnY - a.y) * (0.35 + (laneIdx / Math.max(1, lanes.length)) * 0.35);
+      return {x: laneX, y: midY, points};
     }
 
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
