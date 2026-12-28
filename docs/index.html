@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Open Scientific UI — The Open Standard for Generative Scientific Figures</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f8fafc;
+      --surface-2: #f1f5f9;
+      --ink: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --teal: #0d9488;
+      --blue: #2563eb;
+      --violet: #7c3aed;
+      --code-bg: #0f172a;
+      --code-ink: #e2e8f0;
+      --radius: 16px;
+      --font: system-ui, -apple-system, "Segoe UI", Inter, "PingFang SC", "Microsoft YaHei", sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--font);
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 18% 0%, rgba(13,148,136,0.06), transparent 42%),
+        radial-gradient(circle at 82% 4%, rgba(124,58,237,0.06), transparent 40%),
+        var(--bg);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+    .container { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+    /* Top Nav */
+    header {
+      position: sticky; top: 0; z-index: 40;
+      backdrop-filter: blur(12px);
+      background: rgba(255,255,255,0.86);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between;
+      height: 62px; gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: -0.02em; font-size: 16px; }
+    .nav-links { display: flex; align-items: center; gap: 22px; font-size: 14px; font-weight: 500; color: var(--muted); }
+    .nav-links a:hover { color: var(--ink); }
+    .nav-right { display: flex; align-items: center; gap: 10px; }
+    .lang-switch {
+      display: inline-flex; padding: 3px; border-radius: 999px;
+      background: var(--surface-2); border: 1px solid var(--border);
+    }
+    .lang-btn {
+      border: none; background: transparent; color: var(--muted);
+      font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+      cursor: pointer; transition: background 120ms, color 120ms;
+    }
+    .lang-btn.active { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(15,23,42,0.08); }
+    .pill-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 600;
+      border: 1px solid var(--border); background: #fff; color: var(--ink);
+      cursor: pointer; transition: border-color 140ms, background 140ms;
+    }
+    .pill-btn:hover { border-color: #cbd5e1; background: var(--surface); }
+    .pill-btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .pill-btn.primary:hover { background: #1e293b; }
+
+    /* Hero */
+    .hero { padding: 48px 0 36px; text-align: center; }
+    .hero-banner { max-width: 880px; width: 100%; height: auto; display: block; margin: 0 auto 12px; }
+    .hero-lead { max-width: 720px; margin: 0 auto 24px; font-size: 18px; color: var(--muted); }
+    .hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-bottom: 32px; }
+    .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; max-width: 680px; margin: 0 auto; }
+    .metric { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 12px; }
+    .metric strong { display: block; font-size: 24px; letter-spacing: -0.03em; line-height: 1.2; }
+    .metric span { font-size: 12.5px; color: var(--muted); font-weight: 500; }
+
+    /* Sections */
+    section { padding: 56px 0; border-top: 1px solid var(--border); }
+    .sec-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+    .sec-head h2 { margin: 0; font-size: 28px; letter-spacing: -0.03em; }
+    .sec-head p { margin: 6px 0 0; color: var(--muted); font-size: 15px; max-width: 640px; }
+
+    /* Filter Chips */
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip {
+      padding: 6px 13px; border-radius: 999px; font-size: 13px; font-weight: 600;
+      border: 1px solid var(--border); background: #fff; color: var(--muted);
+      cursor: pointer; transition: all 120ms;
+    }
+    .chip:hover { color: var(--ink); border-color: #cbd5e1; }
+    .chip.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+    /* Gallery Grid */
+    .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+    .card {
+      background: #fff; border: 1px solid var(--border); border-radius: var(--radius);
+      overflow: hidden; display: flex; flex-direction: column;
+      transition: border-color 150ms, box-shadow 150ms;
+    }
+    .card:hover { border-color: #cbd5e1; box-shadow: 0 12px 30px rgba(15,23,42,0.06); }
+    .card-media {
+      background: #fff; padding: 14px; display: flex; align-items: center; justify-content: center;
+      min-height: 290px; max-height: 390px; overflow: hidden; cursor: zoom-in;
+      border-bottom: 1px solid var(--border);
+    }
+    .card-media img { max-width: 100%; max-height: 360px; object-fit: contain; display: block; }
+    .card-body { padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; }
+    .card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .card-title { font-weight: 700; font-size: 15.5px; margin: 0; }
+    .badge {
+      font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+      background: var(--surface-2); color: var(--muted); white-space: nowrap;
+    }
+    .badge.teal { background: rgba(13,148,136,0.1); color: #0f766e; }
+    .badge.violet { background: rgba(124,58,237,0.1); color: #6d28d9; }
+    .badge.blue { background: rgba(37,99,235,0.1); color: #1d4ed8; }
+    .card-desc { margin: 0; font-size: 13.5px; color: var(--muted); }
+    .card-meta { font-size: 12px; color: #64748b; font-family: var(--mono); margin-top: 2px; }
+
+    /* Code vs Render Split */
+    .split { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 20px; align-items: stretch; }
+    .code-panel {
+      background: var(--code-bg); color: var(--code-ink); border-radius: var(--radius);
+      display: flex; flex-direction: column; overflow: hidden; border: 1px solid #1e293b;
+    }
+    .code-tabs {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 14px; background: #1e293b; border-bottom: 1px solid #334155; gap: 8px;
+    }
+    .tab-group { display: flex; gap: 6px; }
+    .code-tab {
+      background: transparent; border: none; color: #94a3b8; font-size: 12.5px; font-weight: 600;
+      padding: 6px 11px; border-radius: 8px; cursor: pointer;
+    }
+    .code-tab.active { background: #334155; color: #fff; }
+    .copy-btn {
+      background: #334155; color: #e2e8f0; border: none; border-radius: 7px;
+      padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .copy-btn:hover { background: #475569; }
+    pre { margin: 0; padding: 18px; overflow: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.65; flex: 1; }
+    .preview-panel {
+      background: #fff; border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 16px; display: flex; flex-direction: column; justify-content: center; align-items: center;
+    }
+    .preview-panel img { max-width: 100%; max-height: 440px; object-fit: contain; }
+    .preview-cap { margin-top: 10px; font-size: 12.5px; color: var(--muted); text-align: center; }
+
+    /* Domain Matrix */
+    .domains-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .dom-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+    .dom-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .dom-head strong { font-size: 15px; }
+    .dom-head code { font-family: var(--mono); font-size: 11.5px; color: var(--teal); background: rgba(13,148,136,0.09); padding: 2px 7px; border-radius: 6px; }
+    .dom-card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.55; }
+
+    footer { padding: 36px 0 48px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13.5px; text-align: center; }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed; inset: 0; z-index: 100; background: rgba(15,23,42,0.78);
+      backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center;
+      padding: 28px; cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox-inner {
+      background: #fff; border-radius: 18px; padding: 16px; max-width: 94vw; max-height: 92vh;
+      display: flex; flex-direction: column; align-items: center; gap: 10px; cursor: default;
+      box-shadow: 0 24px 64px rgba(0,0,0,0.35);
+    }
+    .lightbox-inner img { max-width: 88vw; max-height: 80vh; object-fit: contain; display: block; }
+    .lightbox-bar { width: 100%; display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; color: var(--muted); padding: 0 4px; }
+
+    @media (max-width: 900px) {
+      .gallery, .split { grid-template-columns: 1fr; }
+      .domains-grid { grid-template-columns: repeat(2, 1fr); }
+      .metrics { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 600px) {
+      .domains-grid { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#">
+        <svg width="26" height="26" viewBox="-64 -64 128 128" aria-hidden="true">
+          <circle cx="0" cy="0" r="56" fill="#fff" stroke="#0f172a" stroke-width="6"/>
+          <ellipse cx="0" cy="0" rx="42" ry="17" transform="rotate(-34)" fill="none" stroke="#0f172a" stroke-width="5.5"/>
+          <ellipse cx="0" cy="0" rx="42" ry="17" transform="rotate(34)" fill="none" stroke="#0f172a" stroke-width="5.5"/>
+          <circle cx="0" cy="0" r="11" fill="#0d9488"/>
+        </svg>
+        <span>Open Scientific UI</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#showcase" data-i18n="navShowcase">Showcase</a>
+        <a href="#quickstart" data-i18n="navQuickstart">Quick Start</a>
+        <a href="#domains" data-i18n="navDomains">12 Domains</a>
+        <a id="readmeLink" href="../README.md" data-i18n="navReadme">README</a>
+      </nav>
+      <div class="nav-right">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button class="lang-btn active" data-lang="en">EN</button>
+          <button class="lang-btn" data-lang="zh">中文</button>
+        </div>
+        <a class="pill-btn primary" href="#quickstart" data-i18n="ctaStart">Get Started</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="container hero">
+      <img class="hero-banner" src="../assets/hero-light.svg" alt="Open Scientific UI — The Open Standard for Generative Scientific Figures" />
+      <p class="hero-lead" data-i18n="heroLead"></p>
+      <div class="hero-actions">
+        <a class="pill-btn primary" href="#showcase" data-i18n="ctaExplore">Explore Renders</a>
+        <a class="pill-btn" href="#quickstart" data-i18n="ctaStandalone">Standalone Tool Calling</a>
+        <a class="pill-btn" href="#domains" data-i18n="ctaDomains">Browse 12 Domains</a>
+      </div>
+      <div class="metrics" id="metricsGrid"></div>
+    </div>
+
+    <section id="showcase">
+      <div class="container">
+        <div class="sec-head">
+          <div>
+            <h2 data-i18n="showcaseTitle">Zero-Shot Live Renders</h2>
+            <p data-i18n="showcaseSub"></p>
+          </div>
+          <div class="chips" id="filterChips"></div>
+        </div>
+        <div class="gallery" id="galleryGrid"></div>
+      </div>
+    </section>
+
+    <section id="quickstart">
+      <div class="container">
+        <div class="sec-head">
+          <div>
+            <h2 data-i18n="qsTitle">Two Integration Modes, One Engine</h2>
+            <p data-i18n="qsSub"></p>
+          </div>
+        </div>
+        <div class="split">
+          <div class="code-panel">
+            <div class="code-tabs">
+              <div class="tab-group">
+                <button class="code-tab active" data-code="standalone" data-i18n="tabStandalone">Standalone JSON / Tool Call</button>
+                <button class="code-tab" data-code="openui" data-i18n="tabOpenui">OpenUI Lang Adapter</button>
+              </div>
+              <button class="copy-btn" id="copyBtn" data-i18n="copy">Copy</button>
+            </div>
+            <pre id="codeDisplay"></pre>
+          </div>
+          <div class="preview-panel">
+            <img src="../assets/showcase/en/crispr.png" alt="Rendered output preview" id="codePreviewImg" />
+            <div class="preview-cap" id="codePreviewCap"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="domains">
+      <div class="container">
+        <div class="sec-head">
+          <div>
+            <h2 data-i18n="domTitle">12 On-Demand STEM Domains</h2>
+            <p data-i18n="domSub"></p>
+          </div>
+        </div>
+        <div class="domains-grid" id="domainsGrid"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container" data-i18n="footer"></div>
+  </footer>
+
+  <div class="lightbox" id="lightbox">
+    <div class="lightbox-inner" onclick="event.stopPropagation()">
+      <img id="lightboxImg" src="" alt="" />
+      <div class="lightbox-bar">
+        <span id="lightboxCaption"></span>
+        <button class="pill-btn" id="lightboxClose" data-i18n="close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const i18n = {
+      en: {
+        readme: '../README.md',
+        navShowcase: 'Showcase',
+        navQuickstart: 'Quick Start',
+        navDomains: '12 Domains',
+        navReadme: 'README',
+        ctaStart: 'Get Started',
+        ctaExplore: 'Explore Renders',
+        ctaStandalone: 'Standalone Tool Calling',
+        ctaDomains: 'Browse 12 Domains',
+        heroLead: 'Deterministic, collision-free scientific illustration engine for <strong>React</strong>, <strong>LLM Tool Calling</strong>, and <strong>OpenUI Lang</strong>. Generate textbook-grade diagrams across 12 STEM domains with ~1,200 prompt tokens.',
+        metrics: [
+          ['12', 'STEM Domains'],
+          ['101 · 391', 'Parts & Vector Glyphs'],
+          ['~1.2k tok', 'Per On-Demand Domain'],
+        ],
+        showcaseTitle: 'Zero-Shot Live Renders',
+        showcaseSub: 'Every figure below was rendered directly by the Open Scientific UI layout engine — click any card to inspect full resolution.',
+        filters: [
+          ['all', 'All (8)'],
+          ['biology', 'Biology'],
+          ['chemistry', 'Chemistry'],
+          ['computing', 'Computing & Quantum'],
+          ['standalone', 'Tool Calling'],
+        ],
+        cards: [
+          {file: 'mitosis.png', tags: ['biology'], badge: 'biology', tone: 'teal', title: 'Mitosis & Cytokinesis', desc: '6 dedicated CellDivision glyphs folded automatically into a compact 3×2 serpentine timeline.', meta: '814 × 403 · 1,648 prompt tok · serpentine layout'},
+          {file: 'aspirin.png', tags: ['chemistry'], badge: 'chemistry', tone: 'violet', title: 'Aspirin Organic Synthesis (2D SMILES)', desc: 'Phenol → Salicylic Acid → Aspirin with authentic 2D skeletal structures rendered by lazy OpenChemLib.', meta: '1252 × 501 · 1,255 prompt tok · OpenChemLib'},
+          {file: 'retrovirus.png', tags: ['biology'], badge: 'biology', tone: 'teal', title: 'HIV-1 Retrovirus Replication', desc: '2D Place layout with double-walled cell membrane, dashed oval nucleus, and automatic extracellular virion placement.', meta: '546 × 1076 · 1,714 prompt tok · Place + cell/nucleus'},
+          {file: 'crispr.png', tags: ['biology', 'standalone'], badge: 'core · Tool Call', tone: 'violet', title: 'CRISPR-Cas9 (NHEJ vs HDR)', desc: 'Generated via standard OpenAI-compatible Function Calling (createFigureToolSchema), 29/29 items passed strict Zod validation.', meta: '718 × 1001 · 1,281 prompt tok · Tool Calling JSON'},
+          {file: 'transformer.png', tags: ['computing'], badge: 'computing', tone: 'blue', title: 'Transformer Architecture (2017)', desc: 'Encoder/Decoder stacks with Masked Self-Attn, residual Add & Norm, sinusoidal Positional Encoding, and discrete Softmax bars.', meta: '608 × 1324 · 1,254 prompt tok · bare prompt'},
+          {file: 'baltimore.png', tags: ['biology'], badge: 'biology', tone: 'teal', title: 'Baltimore Virus Classification (I–VII)', desc: '7-to-1 fan-in hub where blocked cross-column DNA pathways automatically route through inter-row whitespace corridors with zero collisions.', meta: '1103 × 1085 · 1,651 prompt tok · corridor routing'},
+          {file: 'quantum_teleportation.png', tags: ['computing'], badge: 'quantum + computing', tone: 'blue', title: 'Quantum Teleportation Protocol', desc: 'EPR Bell-state generator, Alice measurement block, dashed classical channels m1/m2, and Bob Pauli X/Z reconstruction.', meta: '687 × 1467 · 1,451 prompt tok · multi-domain'},
+          {file: 'krebs_cycle.png', tags: ['chemistry', 'biology'], badge: 'chemistry + biology', tone: 'violet', title: 'Krebs / Citric Acid Cycle', desc: '8-step circular metabolic ring rendered with direction="cycle", auto-subscript chemical formulas, and mitochondrial summary.', meta: '1171 × 1248 · 1,993 prompt tok · cycle layout'},
+        ],
+        qsTitle: 'Two Integration Modes, One Engine',
+        qsSub: 'Use React & Function Calling directly, or plug into OpenUI Lang for streaming generative UI.',
+        tabStandalone: 'Standalone JSON / Tool Call',
+        tabOpenui: 'OpenUI Lang Adapter',
+        copy: 'Copy',
+        copied: 'Copied!',
+        close: 'Close',
+        snippets: {
+          standalone: {
+            file: 'crispr.png',
+            cap: 'Rendered directly via @confocal/open-scientific-ui/core.',
+            code: `import { z } from 'zod/v4';
+import { loadScientificRenderer } from '@confocal/open-scientific-ui/core';
+
+// 1. Load only the domains you need
+const renderer = await loadScientificRenderer({ domains: ['biology'] });
+
+// 2. Provider-safe JSON Schema (OpenAI, Anthropic, Gemini, Vercel AI SDK)
+const toolParameters = z.toJSONSchema(renderer.toolSchema, {
+  unrepresentable: 'any',
+});
+const systemPrompt = renderer.prompt; // ~1,280 tokens
+
+// 3. Validate tool output & render crisp SVG in React
+const spec = renderer.schema.parse(toolCallArgs);
+export function Diagram() {
+  return <renderer.Figure spec={spec} />;
+}`,
+          },
+          openui: {
+            file: 'retrovirus.png',
+            cap: 'Streamed via @openuidev/react-lang using @confocal/open-scientific-ui/openui.',
+            code: `import { Renderer } from '@openuidev/react-lang';
+import { loadScientificKit } from '@confocal/open-scientific-ui/openui';
+
+const kit = await loadScientificKit({ domains: ['biology'] });
+
+const response = \`root = ScientificFigure(
+  [cell_comp, hiv_entry, budding, c1, p1, p2],
+  "HIV-1 Replication Cycle"
+)
+cell_comp = Compartment("Host CD4+ T Cell", [viral_rna], "teal", "cell")
+hiv_entry = Virus("Entry: gp120 + CD4", "retrovirus")
+viral_rna = RNA("Uncoating & RT", "strand")
+budding   = Virus("Budding & Maturation", "retrovirus")
+c1 = Connector("hiv_entry", "viral_rna", "Fusion", "arrow", "coral")
+p1 = Place("hiv_entry", 0, 0)
+p2 = Place("viral_rna", 0, 1)\`;
+
+export function StreamingDiagram() {
+  return <Renderer library={kit.library} response={response} />;
+}`,
+          },
+        },
+        domTitle: '12 On-Demand STEM Domains',
+        domSub: 'Load only the 1–2 domains relevant to the prompt via loadScientificRenderer({ domains }) or static subpath imports.',
+        domains: [
+          ['Biology', './biology', '12 virus morphologies, 7 bacteria, 8 cell types, 6 mitosis phases, organelles, organs, plants, DNA/RNA, proteins (Cas9/IgG), phylogeny & trophic pyramid.'],
+          ['Medicine', './medicine', 'Drugs/LNP/vaccines, ECG/EEG/BP/spirometry/dose-response curves, MRI/PCR/ELISA/gel diagnostics, synapse, alveolus, nephron & vessels.'],
+          ['Chemistry', './chemistry', 'Lazy OpenChemLib 2D SMILES molecules, auto-subscript formulas, periodic tiles, Aufbau Bohr atoms (1–118), orbitals, bonds, reaction barriers, labware.'],
+          ['Materials', './materials', 'SC/BCC/FCC/HCP crystals, graphene, nanotubes, polymers, conductor/semiconductor/p-n band structures, P-T/P-V/stress-strain phase diagrams, heat engines.'],
+          ['Physics', './physics', 'Lenses, mirrors, dispersion prisms, force vectors, electric & magnetic fields, EM/standing waves, mechanics, Bohr energy levels, subatomic particles.'],
+          ['Mathematics', './mathematics', 'Vectors, polygons, coordinate plots, 11 function curves, Venn diagrams, matrices, distributions, 3D solids, number lines, boxplot/volcano/Kaplan-Meier plots.'],
+          ['Computing', './computing', 'Transformer blocks (Masked Self-Attn + Add & Norm), labeled attention heatmaps, embeddings, 1D–4D tensors, dense/conv/pool/norm/softmax/positional/MoE layers.'],
+          ['Electronics', './electronics', 'Resistors, capacitors, inductors, 4 diodes, BJT/MOSFET transistors, 7 logic gates, op-amps, switches, meters, AC/DC sources, PWM & clock signals.'],
+          ['Astronomy', './astronomy', 'Stellar evolution (main sequence to black hole), ringed planets, Keplerian orbits, galaxies, spacecraft, eclipses, redshift & gravitational lensing.'],
+          ['Earth Science', './earth', 'Earth/atmosphere/ocean/soil cross-sections, plate tectonics, volcanoes, faults, cyclones, fronts, greenhouse effect, landforms & geological strata.'],
+          ['Quantum', './quantum', '10 quantum circuit gates (H/X/Y/Z/S/T/CNOT/SWAP/Rx/measure), Bloch spheres, qubit amplitude bars, Feynman diagrams (QED, beta decay, Compton).'],
+          ['Engineering', './engineering', 'PID/sum/plant/Bode/step-response control blocks, FFT/filters/QAM/antennas, gears/pistons/valves/turbines, solar/wind/nuclear/hydro/grid energy systems.'],
+        ],
+        footer: '<strong>@confocal/open-scientific-ui</strong> · MIT-NC License (Non-Commercial) · Built on React, Dagre &amp; lazy OpenChemLib (optional OpenUI Lang adapter).',
+      },
+      zh: {
+        readme: '../README.zh-CN.md',
+        navShowcase: '成图展示',
+        navQuickstart: '快速开始',
+        navDomains: '12 大学科',
+        navReadme: '中文文档',
+        ctaStart: '立即接入',
+        ctaExplore: '浏览实测成图',
+        ctaStandalone: '独立 Tool Calling',
+        ctaDomains: '查看 12 学科',
+        heroLead: '面向 <strong>React</strong>、<strong>LLM Tool Calling</strong> 与 <strong>OpenUI Lang</strong> 的确定性防碰撞科学插图引擎。仅需 ~1,200 prompt tokens 即可按需生成覆盖 12 大 STEM 领域的教科书级矢量图。',
+        metrics: [
+          ['12', '大 STEM 学科领域'],
+          ['101 · 391', '组件与矢量形态'],
+          ['~1.2k tok', '单领域按需提示词'],
+        ],
+        showcaseTitle: '零样本真实成图展示',
+        showcaseSub: '以下全部图片均由引擎原生渲染直出，点击任意卡片可放大查看高清细节。',
+        filters: [
+          ['all', '全部 (8)'],
+          ['biology', '生物'],
+          ['chemistry', '化学'],
+          ['computing', '计算与量子'],
+          ['standalone', 'Tool Calling'],
+        ],
+        cards: [
+          {file: 'mitosis.png', tags: ['biology'], badge: 'biology', tone: 'teal', title: '有丝分裂全过程', desc: '6 个 CellDivision 专用阶段图元自动折行为紧凑的 3×2 蛇形时间线。', meta: '868 × 390 · 1,648 prompt tok · S 形自动折行'},
+          {file: 'aspirin.png', tags: ['chemistry'], badge: 'chemistry', tone: 'violet', title: '阿司匹林有机合成（2D 键线式）', desc: '苯酚 → 水杨酸 → 阿司匹林，按需调用 OpenChemLib 渲染真实 2D 化学键线结构。', meta: '1269 × 429 · 1,255 prompt tok · OpenChemLib'},
+          {file: 'retrovirus.png', tags: ['biology'], badge: 'biology', tone: 'teal', title: 'HIV-1 逆转录病毒复制', desc: 'Place 二维空间排版 + 双层细胞膜与虚线椭圆核膜，自动把细胞外病毒移出膜外。', meta: '558 × 949 · 1,714 prompt tok · Place + 有机隔室'},
+          {file: 'crispr.png', tags: ['biology', 'standalone'], badge: 'core · Tool Call', tone: 'violet', title: 'CRISPR-Cas9（NHEJ vs HDR）', desc: '通过标准 OpenAI 兼容 Function Calling（createFigureToolSchema）生成，29/29 节点一次通过严格 Zod 校验。', meta: '698 × 931 · 1,281 prompt tok · Tool Calling JSON'},
+          {file: 'transformer.png', tags: ['computing'], badge: 'computing', tone: 'blue', title: '原始 Transformer 架构（2017）', desc: 'Encoder / Decoder 双栈，内置 Masked Self-Attn、残差 Add & Norm、正弦位置编码与离散 Softmax 概率柱状图。', meta: '593 × 1324 · 1,254 prompt tok · 裸题直出'},
+          {file: 'baltimore.png', tags: ['biology'], badge: 'biology', tone: 'teal', title: '巴尔的摩病毒分类法（I–VII）', desc: '7 对 1 扇入拓扑，跨列 DNA 通路自动改走行间空白通道并错开密集标签，零穿模零重叠。', meta: '1089 × 1069 · 1,651 prompt tok · 行间走道避障'},
+          {file: 'quantum_teleportation.png', tags: ['computing'], badge: 'quantum + computing', tone: 'blue', title: '量子隐形传态协议与线路', desc: 'EPR 纠缠源、Alice 贝尔基测量、虚线经典通信信道 m1/m2 与 Bob 泡利 X/Z 修正与 Bloch 球。', meta: '1647 × 694 · 1,451 prompt tok · 跨学科组合'},
+          {file: 'krebs_cycle.png', tags: ['chemistry', 'biology'], badge: 'chemistry + biology', tone: 'violet', title: '三羧酸循环（Krebs Cycle）', desc: 'direction="cycle" 8 步环形代谢布局、自动下标化学分子式与底部线粒体净产出注释。', meta: '1115 × 1150 · 1,993 prompt tok · 环形排版'},
+        ],
+        qsTitle: '一套引擎，两种接入模式',
+        qsSub: '既可直接对接 React 与 Function Calling，也可接入 OpenUI Lang 流式渲染。',
+        tabStandalone: '独立 JSON / Tool Call',
+        tabOpenui: 'OpenUI Lang 适配层',
+        copy: '复制',
+        copied: '已复制',
+        close: '关闭',
+        snippets: {
+          standalone: {
+            file: 'crispr.png',
+            cap: '通过 @confocal/open-scientific-ui/core 直接渲染。',
+            code: `import { z } from 'zod/v4';
+import { loadScientificRenderer } from '@confocal/open-scientific-ui/core';
+
+// 1. 按需加载所需学科
+const renderer = await loadScientificRenderer({ domains: ['biology'] });
+
+// 2. 跨厂商兼容的 JSON Schema（OpenAI / Anthropic / Gemini / Vercel AI SDK）
+const toolParameters = z.toJSONSchema(renderer.toolSchema, {
+  unrepresentable: 'any',
+});
+const systemPrompt = renderer.prompt; // 仅 ~1,280 tokens
+
+// 3. 严格校验模型返回的 JSON 并在 React 中直接渲染
+const spec = renderer.schema.parse(toolCallArgs);
+export function Diagram() {
+  return <renderer.Figure spec={spec} />;
+}`,
+          },
+          openui: {
+            file: 'retrovirus.png',
+            cap: '通过 @confocal/open-scientific-ui/openui 接入 @openuidev/react-lang 流式渲染。',
+            code: `import { Renderer } from '@openuidev/react-lang';
+import { loadScientificKit } from '@confocal/open-scientific-ui/openui';
+
+const kit = await loadScientificKit({ domains: ['biology'] });
+
+const response = \`root = ScientificFigure(
+  [cell_comp, hiv_entry, budding, c1, p1, p2],
+  "HIV-1 逆转录病毒复制过程"
+)
+cell_comp = Compartment("宿主 CD4+ T 细胞", [viral_rna], "teal", "cell")
+hiv_entry = Virus("① 侵入与膜融合", "retrovirus")
+viral_rna = RNA("② 脱壳与逆转录", "strand")
+budding   = Virus("⑦ 出芽与成熟", "retrovirus")
+c1 = Connector("hiv_entry", "viral_rna", "脱壳释放", "arrow", "coral")
+p1 = Place("hiv_entry", 0, 0)
+p2 = Place("viral_rna", 0, 1)\`;
+
+export function StreamingDiagram() {
+  return <Renderer library={kit.library} response={response} />;
+}`,
+          },
+        },
+        domTitle: '12 个按需加载 STEM 学科',
+        domSub: '通过 loadScientificRenderer({ domains }) 或子路径静态导入，只加载当前问题相关的 1–2 个学科。',
+        domains: [
+          ['生物学', './biology', '12 种病毒形态、7 种细菌、8 种细胞、6 阶段有丝分裂、细胞器、器官、植物、DNA/RNA、蛋白（Cas9/IgG）、系统发育树与能量金字塔。'],
+          ['医学与药理', './medicine', '药物/LNP/疫苗、ECG/EEG/血压/肺活量/量效曲线、MRI/PCR/ELISA/凝胶电泳、突触、肺泡、肾单位与血管。'],
+          ['化学', './chemistry', '按需 OpenChemLib 2D SMILES 结构式、自动下标分子式、元素卡片、Aufbau 玻尔原子（1–118）、轨道、化学键、反应能垒与实验器材。'],
+          ['材料科学', './materials', 'SC/BCC/FCC/HCP 晶格、石墨烯、纳米管、高分子、导体/半导体/PN 结能带、相图/P-V/应力-应变曲线与热机。'],
+          ['物理', './physics', '透镜、反射镜、色散棱镜、受力矢量、电场与磁场、电磁波/驻波、经典力学、玻尔能级跃迁与基本粒子。'],
+          ['数学与统计', './mathematics', '向量、多边形、坐标系、11 种函数曲线、韦恩图、矩阵、概率分布、3D 几何体、数轴、箱线图/火山图/生存曲线。'],
+          ['计算机与 AI', './computing', 'Transformer 块（Masked Self-Attn + Add & Norm）、带标签注意力热图、词嵌入、1D–4D 张量、Softmax/位置编码/MoE 神经网络层。'],
+          ['电子电路', './electronics', '电阻/电容/电感、4 种二极管、BJT/MOSFET 晶体管、7 种逻辑门、运放、开关、仪表、交直流电源与 PWM/时钟信号。'],
+          ['天文学', './astronomy', '恒星演化（主序星至黑洞）、行星环、开普勒椭圆轨道、星系星云、航天器、日食月食、红移与引力透镜。'],
+          ['地球科学', './earth', '地球/大气/海洋/土壤剖面、板块构造、火山断层、气旋锋面、温室效应、地形地貌与地质层序。'],
+          ['量子计算', './quantum', '10 种量子门（H/X/Y/Z/S/T/CNOT/SWAP/Rx/测量）、Bloch 球、量子比特振幅条与费曼图（QED/β衰变/康普顿）。'],
+          ['工程学', './engineering', 'PID/求和器/被控对象/波德图/阶跃响应、FFT/滤波器/星座图/天线、齿轮/活塞/阀门/透平、风光核水电与电网。'],
+        ],
+        footer: '<strong>@confocal/open-scientific-ui</strong> · MIT-NC 非商业开源协议 · 基于 React、Dagre 与按需 OpenChemLib（可选 OpenUI Lang 适配层）。',
+      },
+    };
+
+    let lang = 'en';
+    let filter = 'all';
+    let codeTab = 'standalone';
+
+    function imgPath(file) {
+      return `../assets/showcase/${lang}/${file}`;
+    }
+
+    function renderAll() {
+      const t = i18n[lang];
+      document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+      document.getElementById('readmeLink').href = t.readme;
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const k = el.dataset.i18n;
+        if (k === 'heroLead' || k === 'footer') el.innerHTML = t[k];
+        else if (t[k]) el.textContent = t[k];
+      });
+      document.querySelectorAll('.lang-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.lang === lang);
+      });
+
+      document.getElementById('metricsGrid').innerHTML = t.metrics
+        .map(([v, l]) => `<div class="metric"><strong>${v}</strong><span>${l}</span></div>`).join('');
+
+      document.getElementById('filterChips').innerHTML = t.filters
+        .map(([key, label]) => `<button class="chip ${filter === key ? 'active' : ''}" data-filter="${key}">${label}</button>`).join('');
+      document.querySelectorAll('#filterChips .chip').forEach(btn => {
+        btn.addEventListener('click', () => { filter = btn.dataset.filter; renderGallery(); });
+      });
+
+      renderGallery();
+      renderCodeTab();
+
+      document.getElementById('domainsGrid').innerHTML = t.domains
+        .map(([name, sub, desc]) => `<div class="dom-card"><div class="dom-head"><strong>${name}</strong><code>${sub}</code></div><p>${desc}</p></div>`).join('');
+    }
+
+    function renderGallery() {
+      const t = i18n[lang];
+      document.querySelectorAll('#filterChips .chip').forEach(c => c.classList.toggle('active', c.dataset.filter === filter));
+      const cards = t.cards.filter(c => filter === 'all' || c.tags.includes(filter));
+      document.getElementById('galleryGrid').innerHTML = cards.map(c => {
+        const src = imgPath(c.file);
+        return `<article class="card">
+          <div class="card-media" data-full="${src}" data-caption="${c.title} · ${c.meta}">
+            <img src="${src}" alt="${c.title}" loading="lazy" />
+          </div>
+          <div class="card-body">
+            <div class="card-top">
+              <h3 class="card-title">${c.title}</h3>
+              <span class="badge ${c.tone}">${c.badge}</span>
+            </div>
+            <p class="card-desc">${c.desc}</p>
+            <div class="card-meta">${c.meta}</div>
+          </div>
+        </article>`;
+      }).join('');
+
+      document.querySelectorAll('.card-media').forEach(el => {
+        el.addEventListener('click', () => {
+          document.getElementById('lightboxImg').src = el.dataset.full;
+          document.getElementById('lightboxCaption').textContent = el.dataset.caption;
+          document.getElementById('lightbox').classList.add('open');
+        });
+      });
+    }
+
+    function renderCodeTab() {
+      const s = i18n[lang].snippets[codeTab];
+      document.getElementById('codeDisplay').textContent = s.code;
+      document.getElementById('codePreviewImg').src = imgPath(s.file);
+      document.getElementById('codePreviewCap').textContent = s.cap;
+      document.querySelectorAll('.code-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.code === codeTab);
+      });
+    }
+
+    document.querySelectorAll('.lang-btn').forEach(btn => {
+      btn.addEventListener('click', () => { lang = btn.dataset.lang; renderAll(); });
+    });
+    document.querySelectorAll('.code-tab').forEach(btn => {
+      btn.addEventListener('click', () => { codeTab = btn.dataset.code; renderCodeTab(); });
+    });
+    document.getElementById('copyBtn').addEventListener('click', async () => {
+      await navigator.clipboard.writeText(i18n[lang].snippets[codeTab].code);
+      const btn = document.getElementById('copyBtn');
+      btn.textContent = i18n[lang].copied;
+      setTimeout(() => (btn.textContent = i18n[lang].copy), 1200);
+    });
+
+    const lightbox = document.getElementById('lightbox');
+    const closeLb = () => lightbox.classList.remove('open');
+    lightbox.addEventListener('click', closeLb);
+    document.getElementById('lightboxClose').addEventListener('click', closeLb);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLb(); });
+
+    renderAll();
+  </script>
+</body>
+</html>

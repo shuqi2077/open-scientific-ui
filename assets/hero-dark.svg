@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 340" width="1120" height="340" role="img" aria-label="Open Scientific UI - Generative Scientific Figures">
+  <defs>
+    <linearGradient id="stripeFadeDark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#334155" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#334155" stop-opacity="0.62"/>
+    </linearGradient>
+    <linearGradient id="accentGradDark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2dd4bf"/>
+      <stop offset="55%" stop-color="#60a5fa"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Subtle perspective horizon stripes for dark mode -->
+  <g fill="url(#stripeFadeDark)">
+    <rect x="44" y="176" width="1032" height="2" rx="1" opacity="0.22"/>
+    <rect x="44" y="184" width="1032" height="3" rx="1" opacity="0.30"/>
+    <rect x="44" y="194" width="1032" height="4.5" rx="1.5" opacity="0.38"/>
+    <rect x="44" y="206" width="1032" height="6.5" rx="2" opacity="0.46"/>
+    <rect x="44" y="220" width="1032" height="9" rx="2" opacity="0.54"/>
+    <rect x="44" y="237" width="1032" height="12" rx="2.5" opacity="0.62"/>
+    <rect x="44" y="258" width="1032" height="16" rx="3" opacity="0.70"/>
+    <rect x="44" y="284" width="1032" height="22" rx="3" opacity="0.78"/>
+  </g>
+
+  <!-- Minimalist Confocal Orbital Emblem -->
+  <g transform="translate(154 128)">
+    <circle cx="0" cy="0" r="56" fill="#0f172a" stroke="#f8fafc" stroke-width="4.5"/>
+    <ellipse cx="0" cy="0" rx="42" ry="17" transform="rotate(-34)" fill="none" stroke="#f8fafc" stroke-width="4.2"/>
+    <ellipse cx="0" cy="0" rx="42" ry="17" transform="rotate(34)" fill="none" stroke="#f8fafc" stroke-width="4.2"/>
+    <circle cx="0" cy="0" r="10.5" fill="url(#accentGradDark)"/>
+    <circle cx="0" cy="0" r="4" fill="#0f172a"/>
+    <circle cx="34" cy="-21" r="5.5" fill="#f8fafc"/>
+    <circle cx="-34" cy="21" r="5.5" fill="#2dd4bf"/>
+    <circle cx="34" cy="21" r="5.5" fill="#a78bfa"/>
+  </g>
+
+  <!-- Bold Wordmark -->
+  <text x="242" y="150"
+        font-family="system-ui, -apple-system, 'Segoe UI', Inter, 'Helvetica Neue', sans-serif"
+        font-size="82" font-weight="800" letter-spacing="-2.4" fill="#f8fafc">Open Scientific UI</text>
+
+  <!-- Subtitle -->
+  <text x="456" y="206"
+        font-family="system-ui, -apple-system, 'Segoe UI', Inter, 'Helvetica Neue', sans-serif"
+        font-size="31" font-weight="600" letter-spacing="-0.5" fill="#cbd5e1">The Open Standard for</text>
+  <text x="456" y="246"
+        font-family="system-ui, -apple-system, 'Segoe UI', Inter, 'Helvetica Neue', sans-serif"
+        font-size="31" font-weight="600" letter-spacing="-0.5" fill="#cbd5e1">Generative Scientific Figures</text>
+</svg>
