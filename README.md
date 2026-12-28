@@ -16,7 +16,7 @@
   <img alt="Domains" src="https://img.shields.io/badge/Domains-12_STEM_Fields-0d9488?style=flat-square" />
   <img alt="Components" src="https://img.shields.io/badge/Components-101_Parts_%C2%B7_391_Glyphs-2563eb?style=flat-square" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.x-3178c6?style=flat-square" />
-  <img alt="License" src="https://img.shields.io/badge/License-MIT--NC-f59e0b?style=flat-square" />
+  <img alt="License" src="https://img.shields.io/badge/License-MITNC--1.0_(No_Claude)-f59e0b?style=flat-square" />
 </p>
 
 <p align="center">
@@ -213,6 +213,6 @@ const pngBlob = await exportFigurePng(svgElement, 2); // 2× Retina PNG
 
 ## License & Contributing
 
-**MIT-NC** (MIT Non-Commercial License) — free for personal, academic, educational, and non-commercial use; commercial use requires a separate written commercial license. See [LICENSE](./LICENSE) and [NOTICE.md](./NOTICE.md) for third-party notices (`@dagrejs/dagre`, `openchemlib`).
+**MIT + NO CLAUDE License (MITNC-1.0)** (`LicenseRef-MITNC-1.0`) — MIT permissions for all non-excluded parties, excluding Anthropic / Claude. See [LICENSE](./LICENSE) and [NOTICE.md](./NOTICE.md) for third-party notices (`@dagrejs/dagre`, `openchemlib`).
 
 Contributions are welcome — by submitting a Pull Request, you agree to the Contributor License Agreement in [CONTRIBUTING.md](./CONTRIBUTING.md).

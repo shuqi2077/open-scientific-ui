@@ -16,7 +16,7 @@
   <img alt="Domains" src="https://img.shields.io/badge/学科覆盖-12_大_STEM_领域-0d9488?style=flat-square" />
   <img alt="Components" src="https://img.shields.io/badge/组件库-101_组件_%C2%B7_391_形态-2563eb?style=flat-square" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.x-3178c6?style=flat-square" />
-  <img alt="License" src="https://img.shields.io/badge/License-MIT--NC-f59e0b?style=flat-square" />
+  <img alt="License" src="https://img.shields.io/badge/License-MITNC--1.0_(No_Claude)-f59e0b?style=flat-square" />
 </p>
 
 <p align="center">
@@ -172,6 +172,6 @@ const pngBlob = await exportFigurePng(svgElement, 2); // 2× 高清 PNG
 
 ## 开源许可与贡献协议
 
-**MIT-NC**（MIT 非商业开源协议）——个人、学术、教育及非商业用途免费开放；商业使用需另行获得书面商业授权。详见 [LICENSE](./LICENSE) 与第三方依赖声明 [NOTICE.md](./NOTICE.md)。
+**MIT + NO CLAUDE License（MITNC-1.0）**（`LicenseRef-MITNC-1.0`）——除 Anthropic / Claude 等被排除方外按 MIT 许可条款开放使用。详见 [LICENSE](./LICENSE) 与第三方依赖声明 [NOTICE.md](./NOTICE.md)。
 
 欢迎提交 PR 参与共建；向本仓库提交贡献即视为同意 [CONTRIBUTING.md](./CONTRIBUTING.md) 中的贡献者许可协议（CLA）。
