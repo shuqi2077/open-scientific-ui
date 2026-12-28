@@ -383,6 +383,11 @@ export function position(data: ReturnType<typeof scene>, direction: Direction, a
     const vertical = forAxis('TB');
     return vertical.width < first.width ? vertical : first;
   }
+  // On narrow/mobile containers (< 560px), prefer vertical flow when an explicit LR layout would shrink too tightly.
+  if (direction === 'LR' && available < 560 && first.width > available * 1.45) {
+    const vertical = forAxis('TB');
+    if (vertical.width < first.width * 0.72) return vertical;
+  }
   // Guard against extreme horizontal strips (e.g. 5+ multi-node compartments in LR) that become unreadable when scaled down.
   if (direction === 'LR' && first.width > Math.max(available * 2.1, 1600)) {
     const vertical = forAxis('TB');

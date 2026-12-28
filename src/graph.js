@@ -369,9 +369,11 @@ function rerouteRegionEdges(edges, edgeRoutes, nodeBoxes, regionBoxes) {
  * @param {LayoutNode[]} nodes
  * @param {LayoutEdge[]} edges
  * @param {LayoutRegion[]} regions
+ * @param {number} [available]
  * @returns {Size & {nodes: (Box & {topInset?:number})[], regions: Box[], edges: (Point & {points: Point[]})[]}}
  */
-function arrangeSpatial(nodes, edges, regions) {
+function arrangeSpatial(nodes, edges, regions, available = 720) {
+  const compact = available < 560;
   const n = nodes.length;
   /** @type {{col: number, row: number}[]} */
   const coords = new Array(n);
@@ -501,9 +503,9 @@ function arrangeSpatial(nodes, edges, regions) {
     regRightPad[i] = padX + childRight;
   }
 
-  // Reserve clean gaps between columns & rows (extra breathing room when crossing compartment boundaries)
-  const colGap = new Array(Math.max(0, numCols - 1)).fill(56);
-  const rowGap = new Array(Math.max(0, numRows - 1)).fill(46);
+  // Reserve clean gaps between columns & rows (tighter baseline on mobile viewports)
+  const colGap = new Array(Math.max(0, numCols - 1)).fill(compact ? 40 : 56);
+  const rowGap = new Array(Math.max(0, numRows - 1)).fill(compact ? 36 : 46);
 
   // Detect multi-column edges that would cross occupied intermediate cells and assign them to inter-row corridors
   /** @type {Map<number, {gapRow: number, enterGap: number, exitGap: number, dir: number}>} */
@@ -553,11 +555,12 @@ function arrangeSpatial(nodes, edges, regions) {
     const a = coords[e.from], b = coords[e.to];
     if (Math.abs(a.col - b.col) === 1) {
       const gIdx = Math.min(a.col, b.col);
-      colGap[gIdx] = Math.max(colGap[gIdx], Math.min(168, (e.width || 0) + (a.row === b.row ? 54 : 46)));
+      const maxColCap = compact ? 136 : 168;
+      colGap[gIdx] = Math.max(colGap[gIdx], Math.min(maxColCap, (e.width || 0) + (a.row === b.row ? (compact ? 42 : 54) : (compact ? 36 : 46))));
     }
     if (a.col === b.col && Math.abs(a.row - b.row) === 1) {
       const gIdx = Math.min(a.row, b.row);
-      rowGap[gIdx] = Math.max(rowGap[gIdx], Math.min(116, (e.height || 0) + 42));
+      rowGap[gIdx] = Math.max(rowGap[gIdx], Math.min(compact ? 98 : 116, (e.height || 0) + (compact ? 34 : 42)));
     }
   }
   // Account for nested compartment walls & headers crossing column or row boundaries
@@ -694,7 +697,7 @@ function arrangeSpatial(nodes, edges, regions) {
     return [{x: rb.x, y: rb.y - rb.height / 2 + h / 2 + 4, width: Math.max(80, Math.min(rb.width - 12, r.minWidth || rb.width * 0.75)), height: h}];
   });
   resolveEdgeLabels(edges, edgeRoutes, [...nodeBoxes, ...regionHeaderBoxes]);
-  return normalizeBounds(nodeBoxes, regionBoxes, edgeRoutes, edges, 18);
+  return normalizeBounds(nodeBoxes, regionBoxes, edgeRoutes, edges, compact ? 12 : 18);
 }
 
 /**
@@ -702,9 +705,11 @@ function arrangeSpatial(nodes, edges, regions) {
  * @param {LayoutNode[]} nodes
  * @param {LayoutEdge[]} edges
  * @param {LayoutRegion[]} regions
+ * @param {number} [available]
  * @returns {Size & {nodes: (Box & {topInset?:number})[], regions: Box[], edges: (Point & {points: Point[]})[]}}
  */
-function arrangeCycle(nodes, edges, regions) {
+function arrangeCycle(nodes, edges, regions, available = 720) {
+  const compact = available < 560;
   const n = nodes.length;
   const connected = new Set();
   for (const e of edges) { connected.add(e.from); connected.add(e.to); }
@@ -737,8 +742,8 @@ function arrangeCycle(nodes, edges, regions) {
 
   const avgSpan = order.reduce((s, idx) => s + Math.max(nodes[idx].visualW, nodes[idx].visualH), 0) / Math.max(1, ringCount);
   const maxEdgeW = edges.reduce((m, e) => Math.max(m, e.width), 0);
-  const chord = avgSpan + Math.max(96, maxEdgeW + 44);
-  const baseR = Math.max(175, (ringCount * chord) / (2 * Math.PI));
+  const chord = avgSpan + Math.max(compact ? 76 : 96, maxEdgeW + (compact ? 28 : 44));
+  const baseR = Math.max(compact ? 145 : 175, (ringCount * chord) / (2 * Math.PI));
   const rx = ringCount >= 4 ? baseR * 1.12 : baseR;
   const ry = ringCount >= 4 ? baseR * 0.94 : baseR;
 
@@ -820,8 +825,8 @@ function trySerpentineChain(nodes, edges, available) {
   if (order.length !== n) return null;
   const estRowW = nodes.reduce((s, nd) => s + nd.visualW, 0)
     + edges.reduce((s, e) => s + Math.max(56, (e.width || 0) + 46), 0);
-  if (estRowW <= Math.max(available, 780)) return null;
-  const cols = n <= 4 ? 2 : 3;
+  if (estRowW <= Math.max(available, 420)) return null;
+  const cols = available < 560 || n <= 4 ? 2 : 3;
   const placed = nodes.slice();
   order.forEach((nodeIdx, pos) => {
     const row = Math.floor(pos / cols);
@@ -845,17 +850,17 @@ function trySerpentineChain(nodes, edges, available) {
  */
 export function arrange(nodes, edges, regions, direction, available = 720, autoWrap = false) {
   if (direction === 'spatial' && nodes.length >= 1) {
-    return arrangeSpatial(nodes, edges, regions);
+    return arrangeSpatial(nodes, edges, regions, available);
   }
   if (direction === 'cycle' && nodes.length >= 2) {
-    return arrangeCycle(nodes, edges, regions);
+    return arrangeCycle(nodes, edges, regions, available);
   }
   if (autoWrap && edges.length === 0 && regions.length === 0 && nodes.length > 1) {
     return arrangeGrid(nodes, available);
   }
   if (regions.length === 0 && (direction === 'LR' || autoWrap)) {
     const folded = trySerpentineChain(nodes, edges, available);
-    if (folded) return arrangeSpatial(folded, edges, regions);
+    if (folded) return arrangeSpatial(folded, edges, regions, available);
   }
   const g = new Graph({multigraph: true, compound: true});
   const horizontal = direction === 'LR';

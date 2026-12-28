@@ -48,22 +48,22 @@
       display: flex; align-items: center; justify-content: space-between;
       height: 62px; gap: 16px;
     }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: -0.02em; font-size: 16px; }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; letter-spacing: -0.02em; font-size: 16px; white-space: nowrap; }
     .nav-links { display: flex; align-items: center; gap: 22px; font-size: 14px; font-weight: 500; color: var(--muted); }
     .nav-links a:hover { color: var(--ink); }
-    .nav-right { display: flex; align-items: center; gap: 10px; }
+    .nav-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
     .lang-switch {
       display: inline-flex; padding: 3px; border-radius: 999px;
-      background: var(--surface-2); border: 1px solid var(--border);
+      background: var(--surface-2); border: 1px solid var(--border); flex-shrink: 0;
     }
     .lang-btn {
-      border: none; background: transparent; color: var(--muted);
+      border: none; background: transparent; color: var(--muted); white-space: nowrap;
       font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
       cursor: pointer; transition: background 120ms, color 120ms;
     }
     .lang-btn.active { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(15,23,42,0.08); }
     .pill-btn {
-      display: inline-flex; align-items: center; gap: 6px;
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
       padding: 8px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 600;
       border: 1px solid var(--border); background: #fff; color: var(--ink);
       cursor: pointer; transition: border-color 140ms, background 140ms;
@@ -182,11 +182,30 @@
     @media (max-width: 900px) {
       .gallery, .split { grid-template-columns: 1fr; }
       .domains-grid { grid-template-columns: repeat(2, 1fr); }
-      .metrics { grid-template-columns: repeat(2, 1fr); }
     }
-    @media (max-width: 600px) {
-      .domains-grid { grid-template-columns: 1fr; }
+    @media (max-width: 640px) {
+      .container { padding: 0 16px; }
+      .nav { height: 54px; gap: 8px; }
+      .brand { font-size: 14.5px; gap: 6px; }
+      .brand svg { width: 22px; height: 22px; }
       .nav-links { display: none; }
+      .lang-btn { padding: 3px 8px; font-size: 12px; }
+      .nav-right .pill-btn { padding: 6px 11px; font-size: 12px; }
+      .hero { padding: 24px 0 22px; }
+      .hero-lead { font-size: 15px; margin-bottom: 18px; }
+      .hero-actions { gap: 8px; margin-bottom: 20px; }
+      .hero-actions .pill-btn { padding: 7px 12px; font-size: 13px; }
+      .metrics { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      .metric { padding: 10px 6px; border-radius: 12px; }
+      .metric strong { font-size: 18px; }
+      .metric span { font-size: 11px; }
+      section { padding: 36px 0; }
+      .sec-head h2 { font-size: 22px; }
+      .sec-head p { font-size: 14px; }
+      .card-media { min-height: 170px; max-height: 300px; padding: 10px; }
+      .card-media img { max-height: 276px; }
+      .card-body { padding: 13px 14px; }
+      .domains-grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>

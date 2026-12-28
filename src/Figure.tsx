@@ -1,10 +1,15 @@
-import {Fragment, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties} from 'react';
+import {
+  Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
+  type CSSProperties, type PointerEvent, type WheelEvent,
+} from 'react';
 import {
   ink, toneColors,
   type CompartmentShape, type ConnectorTone, type Direction, type FigurePart, type SceneNode,
 } from './parts.js';
 import {position, scene} from './scene.js';
 import {font, typeset} from './text.js';
+
+const MIN_READABLE_SCALE = 0.68;
 
 function Caption({block, x, y, color = ink}: {
   block: ReturnType<typeof typeset>; x: number; y: number; color?: string;
@@ -67,14 +72,31 @@ type SheetProps = {
 };
 
 const sheetStyle: CSSProperties = {
-  width: '100%', minWidth: 0, maxWidth: '100%', margin: 0,
+  position: 'relative', width: '100%', minWidth: 0, maxWidth: '100%', margin: 0,
   background: 'var(--sci-bg, white)', color: ink, fontFamily: font, colorScheme: 'light',
 };
+
+const iconBtnStyle: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+  width: 30, height: 30, padding: 0, borderRadius: 8,
+  border: '1px solid #d5dfec', background: 'rgba(255,255,255,0.92)',
+  color: ink, cursor: 'pointer', fontSize: 14, fontWeight: 600, lineHeight: 1,
+};
+
+function clamp(v: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, v));
+}
 
 export function Figure({elements, parts, direction, title}: SheetProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(720);
+  const [expanded, setExpanded] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({x: 0, y: 0});
+  const pointers = useRef(new Map<number, Point>());
+  const gesture = useRef<{dist: number; zoom: number; pan: Point; center: Point} | null>(null);
   const id = 'sci-' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
+
   useLayoutEffect(() => {
     const container = ref.current;
     if (!container) return;
@@ -87,6 +109,16 @@ export function Figure({elements, parts, direction, title}: SheetProps) {
     observer.observe(container);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExpanded(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [expanded]);
+
   const data = useMemo(() => scene(elements, parts), [elements, parts]);
   const layout = useMemo(() => data.nodes.length ? position(data, direction, width) : null, [data, direction, width]);
   const {nodes, edges, regions, keys} = data;
@@ -95,75 +127,164 @@ export function Figure({elements, parts, direction, title}: SheetProps) {
     title, ...regions.map(r => r.caption.lines.join('')), ...nodes.map(n => n.label),
     ...edges.map(e => [nodes[e.from].label, e.caption.lines.join(' '), nodes[e.to].label].filter(Boolean).join(' → ')),
   ].filter(Boolean).join(' · ');
+
+  const openModal = () => {
+    setZoom(1);
+    setPan({x: 0, y: 0});
+    setExpanded(true);
+  };
+
+  const renderSvg = (suffix: string, svgStyle: CSSProperties) => {
+    if (!layout) return null;
+    const prefix = id + suffix;
+    return <svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label={accessible}
+      viewBox={`0 0 ${layout.width} ${layout.height}`} width={layout.width} height={layout.height}
+      style={svgStyle}>
+      <title>{accessible}</title>
+      <defs>
+        {usedTones.map(tone => {
+          const color = toneColors[tone];
+          return <Fragment key={tone}>
+            <marker id={`${prefix}-arrow-${tone}`} viewBox="0 0 10 10" refX={9} refY={5} markerWidth={8} markerHeight={8}
+              markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+              <path d="M0 0L10 5 0 10 2 5Z" fill={color}/>
+            </marker>
+            <marker id={`${prefix}-stop-${tone}`} viewBox="0 0 10 14" refX={8} refY={7} markerWidth={9} markerHeight={13}
+              markerUnits="userSpaceOnUse" orient="auto">
+              <path d="M8 0V14" stroke={color} strokeWidth={2.4}/>
+            </marker>
+          </Fragment>;
+        })}
+      </defs>
+      {regions.map(({caption, tone, shape, depth}, i) => {
+        const {x, y, width: w, height: h} = layout.regions[i];
+        const color = toneColors[tone];
+        const captionOffsetY = shape === 'cell' ? 12 : shape === 'nucleus' ? 10 : 6;
+        return <g key={i}>
+          <RegionChrome x={x} y={y} w={w} h={h} color={color} shape={shape} depth={depth}/>
+          <Caption x={x} y={y - h / 2 + captionOffsetY} block={caption} color={color}/>
+        </g>;
+      })}
+      {edges.map(({kind, tone}, i) => {
+        const {points} = layout.edges[i];
+        const color = toneColors[tone];
+        return <path key={i} d={route(points)} fill="none" stroke={color} strokeWidth={1.8}
+          strokeLinejoin="round" strokeDasharray={kind === 'dashed' ? '5 3.5' : undefined}
+          markerStart={kind === 'both' ? `url(#${prefix}-arrow-${tone})` : undefined}
+          markerEnd={kind === 'line' ? undefined : `url(#${prefix}-${kind === 'inhibit' ? 'stop' : 'arrow'}-${tone})`}/>;
+      })}
+      {edges.map(({caption, tone, width: w, height: h}, i) => {
+        if (!caption.height) return null;
+        const {x, y} = layout.edges[i];
+        return <g key={i}>
+          <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={5} fill="white" fillOpacity={0.92}/>
+          <Caption x={x} y={y - caption.height / 2} block={caption} color={toneColors[tone]}/>
+        </g>;
+      })}
+      {nodes.map(({key, art, artScale, scaledW, scaledH, caption, padBox, gap}, i) => {
+        const box = layout.nodes[i];
+        const inset = box.topInset ?? 0;
+        const top = box.y - box.height / 2 + inset + padBox / 2;
+        return <g key={key}>
+          <g transform={`translate(${box.x - scaledW / 2} ${top})${artScale !== 1 ? ` scale(${artScale})` : ''}`}>
+            {art.content}
+          </g>
+          <Caption x={box.x} y={top + scaledH + gap} block={caption}/>
+        </g>;
+      })}
+    </svg>;
+  };
+
+  // Enforce a minimum readable scale on narrow/mobile screens so text never shrinks below ~9.5px.
+  const minReadableW = layout ? Math.round(layout.width * MIN_READABLE_SCALE) : 0;
+  const needsScroll = Boolean(layout && layout.width > width && minReadableW > width);
+  const inlineSvgStyle: CSSProperties = needsScroll
+    ? {display: 'block', margin: '0 auto', width: minReadableW, minWidth: minReadableW, height: 'auto', fontFamily: font}
+    : {display: 'block', margin: 'auto', width: '100%', maxWidth: layout?.width, height: 'auto', fontFamily: font};
+
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    const pts = [...pointers.current.values()];
+    if (pts.length === 1) {
+      gesture.current = {dist: 0, zoom, pan: {...pan}, center: pts[0]};
+    } else if (pts.length === 2) {
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+      const center = {x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2};
+      gesture.current = {dist, zoom, pan: {...pan}, center};
+    }
+  };
+
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (!pointers.current.has(e.pointerId) || !gesture.current) return;
+    pointers.current.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    const pts = [...pointers.current.values()];
+    if (pts.length === 1) {
+      setPan({
+        x: gesture.current.pan.x + (pts[0].x - gesture.current.center.x),
+        y: gesture.current.pan.y + (pts[0].y - gesture.current.center.y),
+      });
+    } else if (pts.length >= 2 && gesture.current.dist > 0) {
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+      const center = {x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2};
+      setZoom(clamp(gesture.current.zoom * (dist / gesture.current.dist), 0.5, 4));
+      setPan({
+        x: gesture.current.pan.x + (center.x - gesture.current.center.x),
+        y: gesture.current.pan.y + (center.y - gesture.current.center.y),
+      });
+    }
+  };
+
+  const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    pointers.current.delete(e.pointerId);
+    const pts = [...pointers.current.values()];
+    gesture.current = pts.length === 1 ? {dist: 0, zoom, pan: {...pan}, center: pts[0]} : null;
+  };
+
+  const onWheel = (e: WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.12 : 0.9;
+    setZoom(z => clamp(Number((z * factor).toFixed(3)), 0.5, 4));
+  };
+
   return <figure style={sheetStyle}>
-    {title && <figcaption style={{padding: '12px 12px 2px', fontSize: 16, fontWeight: 650,
-      lineHeight: 1.4, overflowWrap: 'anywhere'}}>{title}</figcaption>}
-    <div ref={ref} style={{width: '100%', overflowX: 'auto'}}>
-      {layout && <svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label={accessible}
-        viewBox={`0 0 ${layout.width} ${layout.height}`} width={layout.width} height={layout.height}
-        style={{display: 'block', margin: 'auto', width: '100%', maxWidth: layout.width, height: 'auto', fontFamily: font}}>
-        <title>{accessible}</title>
-        <defs>
-          {usedTones.map(tone => {
-            const color = toneColors[tone];
-            return <Fragment key={tone}>
-              <marker id={`${id}-arrow-${tone}`} viewBox="0 0 10 10" refX={9} refY={5} markerWidth={8} markerHeight={8}
-                markerUnits="userSpaceOnUse" orient="auto-start-reverse">
-                <path d="M0 0L10 5 0 10 2 5Z" fill={color}/>
-              </marker>
-              <marker id={`${id}-stop-${tone}`} viewBox="0 0 10 14" refX={8} refY={7} markerWidth={9} markerHeight={13}
-                markerUnits="userSpaceOnUse" orient="auto">
-                <path d="M8 0V14" stroke={color} strokeWidth={2.4}/>
-              </marker>
-            </Fragment>;
-          })}
-        </defs>
-        {regions.map(({caption, tone, shape, depth}, i) => {
-          const {x, y, width: w, height: h} = layout.regions[i];
-          const color = toneColors[tone];
-          const captionOffsetY = shape === 'cell' ? 12 : shape === 'nucleus' ? 10 : 6;
-          return <g key={i}>
-            <RegionChrome x={x} y={y} w={w} h={h} color={color} shape={shape} depth={depth}/>
-            <Caption x={x} y={y - h / 2 + captionOffsetY} block={caption} color={color}/>
-          </g>;
-        })}
-        {edges.map(({kind, tone}, i) => {
-          const {points} = layout.edges[i];
-          const color = toneColors[tone];
-          return <path key={i} d={route(points)} fill="none" stroke={color} strokeWidth={1.8}
-            strokeLinejoin="round" strokeDasharray={kind === 'dashed' ? '5 3.5' : undefined}
-            markerStart={kind === 'both' ? `url(#${id}-arrow-${tone})` : undefined}
-            markerEnd={kind === 'line' ? undefined : `url(#${id}-${kind === 'inhibit' ? 'stop' : 'arrow'}-${tone})`}/>;
-        })}
-        {edges.map(({caption, tone, width: w, height: h}, i) => {
-          if (!caption.height) return null;
-          const {x, y} = layout.edges[i];
-          return <g key={i}>
-            <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={5} fill="white" fillOpacity={0.92}/>
-            <Caption x={x} y={y - caption.height / 2} block={caption} color={toneColors[tone]}/>
-          </g>;
-        })}
-        {nodes.map(({key, art, artScale, scaledW, scaledH, caption, padBox, gap}, i) => {
-          const box = layout.nodes[i];
-          const inset = box.topInset ?? 0;
-          const top = box.y - box.height / 2 + inset + padBox / 2;
-          return <g key={key}>
-            <g transform={`translate(${box.x - scaledW / 2} ${top})${artScale !== 1 ? ` scale(${artScale})` : ''}`}>
-              {art.content}
-            </g>
-            <Caption x={box.x} y={top + scaledH + gap} block={caption}/>
-          </g>;
-        })}
-      </svg>}
+    <div style={{display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, padding: title ? '10px 10px 2px 12px' : '6px 8px 0'}}>
+      {title
+        ? <figcaption style={{fontSize: width < 480 ? 14.5 : 16, fontWeight: 650, lineHeight: 1.4, overflowWrap: 'anywhere', flex: 1, minWidth: 0}}>{title}</figcaption>
+        : <span/>}
+      {layout && <button type="button" onClick={openModal} aria-label="Expand figure" title="Expand" style={{...iconBtnStyle, flexShrink: 0}}>⤢</button>}
     </div>
-    {keys.length > 0 && <div style={{display: 'flex', flexWrap: 'wrap', gap: '6px 20px', padding: '8px 12px 12px'}}>
+    <div ref={ref} style={{width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch'}}>
+      {renderSvg('', inlineSvgStyle)}
+    </div>
+    {keys.length > 0 && <div style={{display: 'flex', flexWrap: 'wrap', gap: '6px 16px', padding: '8px 12px 12px'}}>
       {keys.map(({label, color}, i) => {
         const resolved = toneColors[color as ConnectorTone] ?? color;
-        return <span key={i} style={{fontSize: 13.5, overflowWrap: 'anywhere'}}>
+        return <span key={i} style={{fontSize: width < 480 ? 12.5 : 13.5, overflowWrap: 'anywhere'}}>
           <span style={{display: 'inline-block', width: 10, height: 10, marginInlineEnd: 6, borderRadius: 5, backgroundColor: resolved}}/>
           {label}
         </span>;
       })}
+    </div>}
+    {expanded && layout && <div role="dialog" aria-modal="true" aria-label={title || 'Scientific figure'}
+      onClick={() => setExpanded(false)}
+      style={{position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(15,23,42,0.82)', backdropFilter: 'blur(4px)', display: 'flex', flexDirection: 'column'}}>
+      <div onClick={e => e.stopPropagation()}
+        style={{display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 14px', background: 'rgba(255,255,255,0.96)', borderBottom: '1px solid #d5dfec'}}>
+        <span style={{fontSize: 14, fontWeight: 650, color: ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}>{title || ''}</span>
+        <div style={{display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0}}>
+          <button type="button" aria-label="Zoom out" style={iconBtnStyle} onClick={() => setZoom(z => clamp(Number((z - 0.25).toFixed(2)), 0.5, 4))}>−</button>
+          <button type="button" aria-label="Reset zoom" style={{...iconBtnStyle, width: 'auto', padding: '0 8px', fontSize: 12}} onClick={() => { setZoom(1); setPan({x: 0, y: 0}); }}>{Math.round(zoom * 100)}%</button>
+          <button type="button" aria-label="Zoom in" style={iconBtnStyle} onClick={() => setZoom(z => clamp(Number((z + 0.25).toFixed(2)), 0.5, 4))}>+</button>
+          <button type="button" aria-label="Close" style={iconBtnStyle} onClick={() => setExpanded(false)}>×</button>
+        </div>
+      </div>
+      <div onClick={e => e.stopPropagation()} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onWheel={onWheel}
+        style={{flex: 1, overflow: 'hidden', touchAction: 'none', cursor: 'grab', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#ffffff'}}>
+        <div style={{transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center center', padding: 16}}>
+          {renderSvg('-modal', {display: 'block', maxWidth: '94vw', maxHeight: '84vh', width: layout.width, height: 'auto', fontFamily: font})}
+        </div>
+      </div>
     </div>}
   </figure>;
 }
