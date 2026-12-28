@@ -375,8 +375,24 @@ function rerouteRegionEdges(edges, edgeRoutes, nodeBoxes, regionBoxes) {
 function arrangeSpatial(nodes, edges, regions, available = 720) {
   const compact = available < 560;
   const n = nodes.length;
-  /** @type {{col: number, row: number}[]} */
-  const coords = new Array(n);
+  const degree = new Array(n).fill(0);
+  for (const e of edges) { degree[e.from]++; degree[e.to]++; }
+  const hasAnyPlaced = nodes.some(nd => Boolean(nd.place));
+  /** @type {number[]} */
+  const footerNodes = [];
+  /** @type {Set<number>} */
+  const footerSet = new Set();
+  if (hasAnyPlaced) {
+    for (let i = 0; i < n; i++) {
+      if (!nodes[i].place && degree[i] === 0 && (nodes[i].regionId ?? -1) < 0) {
+        footerNodes.push(i);
+        footerSet.add(i);
+      }
+    }
+  }
+
+  /** @type {({col: number, row: number} | null)[]} */
+  const coords = new Array(n).fill(null);
   let maxRow = 0;
   for (let i = 0; i < n; i++) {
     if (nodes[i].place) {
@@ -384,11 +400,11 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
       maxRow = Math.max(maxRow, coords[i].row);
     }
   }
-  // Assign any unplaced node cleanly below existing rows
+  // Assign any remaining unplaced connected/grouped node cleanly below existing rows
   let extraCol = 0;
   let extraRow = maxRow + 1;
   for (let i = 0; i < n; i++) {
-    if (!coords[i]) {
+    if (!coords[i] && !footerSet.has(i)) {
       coords[i] = {col: extraCol, row: extraRow};
       extraCol++;
       if (extraCol > 1) { extraCol = 0; extraRow++; }
@@ -412,13 +428,16 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
       if (!members.size) continue;
       let minC = Infinity, maxC = -Infinity, minR = Infinity, maxR = -Infinity;
       for (const m of members) {
-        minC = Math.min(minC, coords[m].col);
-        maxC = Math.max(maxC, coords[m].col);
-        minR = Math.min(minR, coords[m].row);
-        maxR = Math.max(maxR, coords[m].row);
+        const cm = coords[m];
+        if (!cm) continue;
+        minC = Math.min(minC, cm.col);
+        maxC = Math.max(maxC, cm.col);
+        minR = Math.min(minR, cm.row);
+        maxR = Math.max(maxR, cm.row);
       }
+      if (!Number.isFinite(minC)) continue;
       for (let u = 0; u < n; u++) {
-        if (members.has(u)) continue;
+        if (members.has(u) || !coords[u]) continue;
         const {col: c, row: r} = coords[u];
         if (c < minC || c > maxC || r < minR || r > maxR) continue;
         const dBot = maxR - r;
@@ -449,9 +468,11 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
   const cells = new Map();
   let numCols = 0, numRows = 0;
   for (let i = 0; i < n; i++) {
-    numCols = Math.max(numCols, coords[i].col + 1);
-    numRows = Math.max(numRows, coords[i].row + 1);
-    const key = `${coords[i].col}:${coords[i].row}`;
+    const ci = coords[i];
+    if (!ci) continue;
+    numCols = Math.max(numCols, ci.col + 1);
+    numRows = Math.max(numRows, ci.row + 1);
+    const key = `${ci.col}:${ci.row}`;
     const list = cells.get(key) ?? [];
     list.push(i);
     cells.set(key, list);
@@ -690,13 +711,37 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
 
   const regionBoxes = computeRegionBoxes(nodes, nodeBoxes, regions, null);
   rerouteRegionEdges(edges, edgeRoutes, nodeBoxes, regionBoxes);
+  const activeBoxes = nodeBoxes.filter(Boolean);
   const regionHeaderBoxes = regionBoxes.flatMap((rb, i) => {
     const r = regions[i];
     if (!rb || !rb.width || !r?.headerPad || r.headerPad <= 12) return [];
     const h = Math.max(18, r.headerPad - 6);
     return [{x: rb.x, y: rb.y - rb.height / 2 + h / 2 + 4, width: Math.max(80, Math.min(rb.width - 12, r.minWidth || rb.width * 0.75)), height: h}];
   });
-  resolveEdgeLabels(edges, edgeRoutes, [...nodeBoxes, ...regionHeaderBoxes]);
+  resolveEdgeLabels(edges, edgeRoutes, [...activeBoxes, ...regionHeaderBoxes]);
+
+  // Place detached ungrouped footer annotations centered cleanly below the main scene
+  if (footerNodes.length) {
+    let minX = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const b of activeBoxes) {
+      minX = Math.min(minX, b.x - b.width / 2);
+      maxX = Math.max(maxX, b.x + b.width / 2);
+      maxY = Math.max(maxY, b.y + b.height / 2);
+    }
+    for (const rb of regionBoxes) {
+      if (!rb?.width) continue;
+      minX = Math.min(minX, rb.x - rb.width / 2);
+      maxX = Math.max(maxX, rb.x + rb.width / 2);
+      maxY = Math.max(maxY, rb.y + rb.height / 2);
+    }
+    const centerX = Number.isFinite(minX) ? (minX + maxX) / 2 : 0;
+    let fy = (Number.isFinite(maxY) ? maxY : 0) + 22;
+    for (const i of footerNodes) {
+      const w = nodes[i].visualW, h = nodes[i].visualH;
+      nodeBoxes[i] = {x: centerX, y: fy + h / 2, width: w, height: h, topInset: 0};
+      fy += h + 12;
+    }
+  }
   return normalizeBounds(nodeBoxes, regionBoxes, edgeRoutes, edges, compact ? 12 : 18);
 }
 
@@ -797,43 +842,101 @@ function arrangeCycle(nodes, edges, regions, available = 720) {
 }
 
 /**
- * Fold a long single-path linear chain (e.g. 5–9 process steps) into a compact
- * serpentine (snake) multi-row grid when a single horizontal row would overflow.
+ * Fold a long single-path linear chain (with optional detached notes and non-nested
+ * contiguous stage compartments) into a compact serpentine multi-row grid.
  * @param {LayoutNode[]} nodes
  * @param {LayoutEdge[]} edges
+ * @param {LayoutRegion[]} regions
  * @param {number} available
+ * @param {boolean} forceCompactMobile
  * @returns {LayoutNode[] | null}
  */
-function trySerpentineChain(nodes, edges, available) {
+function trySerpentineChain(nodes, edges, regions, available, forceCompactMobile = false) {
   const n = nodes.length;
-  if (n < 4 || edges.length !== n - 1) return null;
+  if (n < 4 || edges.length < 3) return null;
+  // Require non-nested regions if compartments are present
+  for (const r of regions) {
+    if (r.parent >= 0 || r.children.length > 0) return null;
+  }
   const inDeg = new Array(n).fill(0);
+  const outDeg = new Array(n).fill(0);
   const next = new Array(n).fill(-1);
   for (const e of edges) {
     if (e.from === e.to || next[e.from] >= 0) return null;
     next[e.from] = e.to;
+    outDeg[e.from]++;
     inDeg[e.to]++;
     if (inDeg[e.to] > 1) return null;
   }
-  const start = inDeg.indexOf(0);
-  if (start < 0) return null;
+  /** @type {number[]} */
+  const connected = [];
+  for (let i = 0; i < n; i++) {
+    if (inDeg[i] + outDeg[i] > 0) connected.push(i);
+    else if ((nodes[i].regionId ?? -1) >= 0) return null; // unlinked node inside a region: keep dagre
+  }
+  const m = connected.length;
+  if (m < 4 || edges.length !== m - 1) return null;
+  const start = connected.find(i => inDeg[i] === 0);
+  if (start == null) return null;
   /** @type {number[]} */
   const order = [];
-  for (let cur = start; cur >= 0 && order.length <= n; cur = next[cur]) {
+  for (let cur = start; cur >= 0 && order.length <= m; cur = next[cur]) {
     order.push(cur);
   }
-  if (order.length !== n) return null;
-  const estRowW = nodes.reduce((s, nd) => s + nd.visualW, 0)
+  if (order.length !== m) return null;
+
+  // Verify every region's members form a single contiguous run in `order`
+  const seenRegions = new Set();
+  /** @type {{regId: number, items: number[]}[]} */
+  const runs = [];
+  for (const idx of order) {
+    const regId = nodes[idx].regionId ?? -1;
+    const last = runs[runs.length - 1];
+    if (last && last.regId === regId) {
+      last.items.push(idx);
+    } else {
+      if (regId >= 0 && seenRegions.has(regId)) return null;
+      if (regId >= 0) seenRegions.add(regId);
+      runs.push({regId, items: [idx]});
+    }
+  }
+
+  const estRowW = order.reduce((s, idx) => s + nodes[idx].visualW, 0)
     + edges.reduce((s, e) => s + Math.max(56, (e.width || 0) + 46), 0);
-  if (estRowW <= Math.max(available, 420)) return null;
-  const cols = available < 560 || n <= 4 ? 2 : 3;
+  if (!forceCompactMobile && estRowW <= Math.max(available, 780)) return null;
+
+  const cols = available < 560 || m <= 4 ? 2 : 3;
   const placed = nodes.slice();
-  order.forEach((nodeIdx, pos) => {
-    const row = Math.floor(pos / cols);
-    const offset = pos % cols;
-    const col = row % 2 === 0 ? offset : cols - 1 - offset;
-    placed[nodeIdx] = {...nodes[nodeIdx], place: {col, row}};
-  });
+  if (regions.length === 0) {
+    order.forEach((nodeIdx, pos) => {
+      const row = Math.floor(pos / cols);
+      const offset = pos % cols;
+      const col = row % 2 === 0 ? offset : cols - 1 - offset;
+      placed[nodeIdx] = {...nodes[nodeIdx], place: {col, row}};
+    });
+  } else {
+    // Serpentine run-by-run so every compartment stays rectangular and transitions drop straight down
+    let curRow = 0;
+    let entryCol = 0;
+    for (const run of runs) {
+      let col = entryCol;
+      let dir = col === 0 ? 1 : -1;
+      for (let k = 0; k < run.items.length; k++) {
+        placed[run.items[k]] = {...nodes[run.items[k]], place: {col, row: curRow}};
+        if (k < run.items.length - 1) {
+          const nextCol = col + dir;
+          if (nextCol >= 0 && nextCol < cols) {
+            col = nextCol;
+          } else {
+            curRow++;
+            dir = -dir;
+          }
+        }
+      }
+      entryCol = col;
+      curRow++;
+    }
+  }
   return placed;
 }
 
@@ -858,10 +961,27 @@ export function arrange(nodes, edges, regions, direction, available = 720, autoW
   if (autoWrap && edges.length === 0 && regions.length === 0 && nodes.length > 1) {
     return arrangeGrid(nodes, available);
   }
-  if (regions.length === 0 && (direction === 'LR' || autoWrap)) {
-    const folded = trySerpentineChain(nodes, edges, available);
+  const mobileCompactChain = available < 560 && nodes.length >= 5;
+  if (direction === 'LR' || autoWrap || mobileCompactChain) {
+    const folded = trySerpentineChain(nodes, edges, regions, available, mobileCompactChain);
     if (folded) return arrangeSpatial(folded, edges, regions, available);
   }
+  // Separate detached ungrouped annotations so dagre doesn't push the main flow off-center
+  const degree = new Array(nodes.length).fill(0);
+  for (const e of edges) { degree[e.from]++; degree[e.to]++; }
+  /** @type {number[]} */
+  const detached = [];
+  /** @type {Set<number>} */
+  const detachedSet = new Set();
+  if (edges.length > 0) {
+    for (let i = 0; i < nodes.length; i++) {
+      if (degree[i] === 0 && (nodes[i].regionId ?? -1) < 0) {
+        detached.push(i);
+        detachedSet.add(i);
+      }
+    }
+  }
+
   const g = new Graph({multigraph: true, compound: true});
   const horizontal = direction === 'LR';
   const rankdir = edges.length ? (direction === 'TB' ? 'TB' : 'LR') : horizontal ? 'TB' : 'LR';
@@ -879,7 +999,9 @@ export function arrange(nodes, edges, regions, direction, available = 720, autoW
     marginx: MARGIN,
     marginy: MARGIN,
   });
-  nodes.forEach(({width, height}, i) => g.setNode('n' + i, {width, height}));
+  nodes.forEach(({width, height}, i) => {
+    if (!detachedSet.has(i)) g.setNode('n' + i, {width, height});
+  });
   regions.forEach((_, i) => g.setNode('r' + i, {}));
   regions.forEach(({members, parent}, i) => {
     if (parent >= 0) g.setParent('r' + i, 'r' + parent);
@@ -890,9 +1012,12 @@ export function arrange(nodes, edges, regions, direction, available = 720, autoW
   });
   layout(g);
 
-  const nodeBoxes = nodes.map((nd, i) => {
+  /** @type {(Box & {topInset?:number})[]} */
+  const nodeBoxes = new Array(nodes.length);
+  nodes.forEach((nd, i) => {
+    if (detachedSet.has(i)) return;
     const b = g.node('n' + i);
-    return {x: b.x, y: b.y, width: b.width, height: b.height, topInset: nd.topInset};
+    nodeBoxes[i] = {x: b.x, y: b.y, width: b.width, height: b.height, topInset: nd.topInset};
   });
   const edgeRoutes = edges.map(({from, to}, i) => {
     const e = g.edge('n' + from, 'n' + to, 'e' + i);
@@ -901,5 +1026,28 @@ export function arrange(nodes, edges, regions, direction, available = 720, autoW
 
   const regionBoxes = computeRegionBoxes(nodes, nodeBoxes, regions, g);
   rerouteRegionEdges(edges, edgeRoutes, nodeBoxes, regionBoxes);
+
+  if (detached.length) {
+    let minX = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const b of nodeBoxes) {
+      if (!b) continue;
+      minX = Math.min(minX, b.x - b.width / 2);
+      maxX = Math.max(maxX, b.x + b.width / 2);
+      maxY = Math.max(maxY, b.y + b.height / 2);
+    }
+    for (const rb of regionBoxes) {
+      if (!rb?.width) continue;
+      minX = Math.min(minX, rb.x - rb.width / 2);
+      maxX = Math.max(maxX, rb.x + rb.width / 2);
+      maxY = Math.max(maxY, rb.y + rb.height / 2);
+    }
+    const centerX = Number.isFinite(minX) ? (minX + maxX) / 2 : 0;
+    let dy = (Number.isFinite(maxY) ? maxY : 0) + 22;
+    for (const i of detached) {
+      const w = nodes[i].width, h = nodes[i].height;
+      nodeBoxes[i] = {x: centerX, y: dy + h / 2, width: w, height: h, topInset: nodes[i].topInset};
+      dy += h + 12;
+    }
+  }
   return normalizeBounds(nodeBoxes, regionBoxes, edgeRoutes, edges, MARGIN);
 }
