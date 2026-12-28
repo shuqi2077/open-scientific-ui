@@ -941,6 +941,177 @@ function trySerpentineChain(nodes, edges, regions, available, forceCompactMobile
 }
 
 /**
+ * On narrow/mobile screens, stack sibling compartments vertically (top-to-bottom)
+ * instead of letting dagre place them side-by-side into an ultra-wide figure.
+ * Supports an optional single outer wrapper compartment (e.g. Chloroplast wrapping 3 child compartments).
+ * @param {LayoutNode[]} nodes
+ * @param {LayoutEdge[]} edges
+ * @param {LayoutRegion[]} regions
+ * @param {number} available
+ * @returns {(Size & {nodes: (Box & {topInset?:number})[], regions: Box[], edges: (Point & {points: Point[]})[]}) | null}
+ */
+function arrangeStackedRegions(nodes, edges, regions, available) {
+  if (regions.length < 2) return null;
+  const topRegions = regions.map((_, i) => i).filter(i => regions[i].parent < 0);
+  // Either 2+ top-level compartments, or 1 outer wrapper compartment with 2+ child compartments
+  /** @type {number[]} */
+  let stackIds = [];
+  if (topRegions.length >= 2) {
+    stackIds = topRegions;
+  } else if (topRegions.length === 1 && regions[topRegions[0]].children.length >= 2) {
+    stackIds = regions[topRegions[0]].children.slice();
+  } else {
+    return null;
+  }
+
+  // Collect full node membership per stacked region
+  /** @type {Map<number, number[]>} */
+  const stackMembers = new Map();
+  /** @type {Map<number, number>} */
+  const nodeToStack = new Map();
+  const collectSubtree = (rIdx, out) => {
+    for (const m of regions[rIdx].members) out.push(m);
+    for (const c of regions[rIdx].children) collectSubtree(c, out);
+  };
+  for (const rId of stackIds) {
+    /** @type {number[]} */
+    const list = [];
+    collectSubtree(rId, list);
+    if (!list.length) continue;
+    stackMembers.set(rId, list);
+    for (const m of list) nodeToStack.set(m, rId);
+  }
+  if (stackMembers.size < 2) return null;
+
+  // Assign any remaining nodes (outside the stacked sub-regions) into before/after groups
+  /** @type {number[]} */
+  const looseBefore = [];
+  /** @type {number[]} */
+  const looseAfter = [];
+  for (let i = 0; i < nodes.length; i++) {
+    if (nodeToStack.has(i)) continue;
+    const hasOutToStack = edges.some(e => e.from === i && nodeToStack.has(e.to));
+    if (hasOutToStack) looseBefore.push(i);
+    else looseAfter.push(i);
+  }
+
+  // Lay out each stacked sub-region compactly on its own vertical/2-col mini-grid
+  /** @type {({rId: number, members: number[], boxes: Map<number, Box>, width: number, height: number})[]} */
+  const blocks = [];
+  for (const rId of stackIds) {
+    const members = stackMembers.get(rId);
+    if (!members?.length) continue;
+    const memberSet = new Set(members);
+    const localEdges = edges.filter(e => memberSet.has(e.from) && memberSet.has(e.to));
+
+    // Mini dagre TB inside this sub-region (compact nodesep/ranksep)
+    const sg = new Graph({multigraph: true});
+    sg.setGraph({rankdir: 'TB', nodesep: 18, edgesep: 16, ranksep: 32, marginx: 0, marginy: 0});
+    for (const m of members) {
+      sg.setNode('n' + m, {width: nodes[m].visualW, height: nodes[m].visualH});
+    }
+    localEdges.forEach((e, k) => {
+      sg.setEdge('n' + e.from, 'n' + e.to, {width: e.width, height: e.height, labelpos: 'c'}, 'le' + k);
+    });
+    layout(sg);
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    /** @type {Map<number, Box>} */
+    const boxes = new Map();
+    for (const m of members) {
+      const b = sg.node('n' + m);
+      boxes.set(m, {x: b.x, y: b.y, width: nodes[m].visualW, height: nodes[m].visualH});
+      minX = Math.min(minX, b.x - nodes[m].visualW / 2);
+      maxX = Math.max(maxX, b.x + nodes[m].visualW / 2);
+      minY = Math.min(minY, b.y - nodes[m].visualH / 2);
+      maxY = Math.max(maxY, b.y + nodes[m].visualH / 2);
+    }
+    const cx = (minX + maxX) / 2;
+    for (const [m, b] of boxes) {
+      boxes.set(m, {x: b.x - cx, y: b.y - minY, width: b.width, height: b.height});
+    }
+    blocks.push({rId, members, boxes, width: maxX - minX, height: maxY - minY});
+  }
+
+  /** @type {(Box & {topInset?:number})[]} */
+  const nodeBoxes = new Array(nodes.length);
+  let curY = 0;
+
+  // Loose input nodes above the stack
+  for (const i of looseBefore) {
+    const w = nodes[i].visualW, h = nodes[i].visualH;
+    nodeBoxes[i] = {x: 0, y: curY + h / 2, width: w, height: h, topInset: 0};
+    curY += h + 46;
+  }
+
+  // Stack each sub-region vertically with clean inter-region header & edge-label clearance
+  blocks.forEach((blk, bIdx) => {
+    const reg = regions[blk.rId];
+    const padBottom = PAD + (reg.shape === 'cell' ? 10 : reg.shape === 'nucleus' ? 8 : 0);
+    if (bIdx > 0) curY += reg.headerPad + 56;
+    for (const [m, b] of blk.boxes) {
+      nodeBoxes[m] = {x: b.x, y: curY + b.y, width: b.width, height: b.height, topInset: 0};
+    }
+    curY += blk.height + padBottom;
+  });
+
+  // Loose output / footnote nodes below the stack
+  if (looseAfter.length) {
+    curY += 32;
+    for (const i of looseAfter) {
+      const w = nodes[i].visualW, h = nodes[i].visualH;
+      nodeBoxes[i] = {x: 0, y: curY + h / 2, width: w, height: h, topInset: 0};
+      curY += h + 16;
+    }
+  }
+
+  const maxBlockW = blocks.reduce((m, b) => Math.max(m, b.width), 260);
+  const edgeRoutes = edges.map(edge => {
+    const a = nodeBoxes[edge.from];
+    const b = nodeBoxes[edge.to];
+    const sa = nodeToStack.get(edge.from) ?? -1;
+    const sb = nodeToStack.get(edge.to) ?? -1;
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    if (sa >= 0 && sb >= 0 && sa !== sb) {
+      const ia = stackIds.indexOf(sa), ib = stackIds.indexOf(sb);
+      const span = Math.abs(ia - ib);
+      if (ib < ia) {
+        // Backward / feedback edge going upward across compartments: sweep cleanly along the right margin
+        const bowX = Math.max(a.x, b.x) + maxBlockW * 0.42 + span * 26;
+        return bezierRoute(a, b, bowX, my);
+      }
+      if (span > 1) {
+        // Forward edge skipping an intermediate compartment: sweep cleanly along the left margin
+        const bowX = Math.min(a.x, b.x) - maxBlockW * 0.42 - span * 24;
+        return bezierRoute(a, b, bowX, my);
+      }
+      // Adjacent downward cross-compartment edge: bow gently left if the source isn't at the bottom or target isn't at the top of its sub-region
+      const srcSub = blocks[ia], dstSub = blocks[ib];
+      const srcBottom = Math.max(...srcSub.members.map(m => nodeBoxes[m].y));
+      const dstTop = Math.min(...dstSub.members.map(m => nodeBoxes[m].y));
+      const crossesInternal = a.y < srcBottom - 16 || b.y > dstTop + 16;
+      const ctrlX = crossesInternal
+        ? Math.min(a.x, b.x) - maxBlockW * 0.36
+        : mx + (b.x === a.x ? 0 : (b.x - a.x) * 0.15);
+      return bezierRoute(a, b, ctrlX, my);
+    }
+    return bezierRoute(a, b, mx, my);
+  });
+
+  const regionBoxes = computeRegionBoxes(nodes, nodeBoxes, regions, null);
+  rerouteRegionEdges(edges, edgeRoutes, nodeBoxes, regionBoxes);
+  const regionHeaderBoxes = regionBoxes.flatMap((rb, i) => {
+    const r = regions[i];
+    if (!rb || !rb.width || !r?.headerPad || r.headerPad <= 12) return [];
+    const h = Math.max(18, r.headerPad - 6);
+    return [{x: rb.x, y: rb.y - rb.height / 2 + h / 2 + 4, width: Math.max(80, Math.min(rb.width - 12, r.minWidth || rb.width * 0.75)), height: h}];
+  });
+  resolveEdgeLabels(edges, edgeRoutes, [...nodeBoxes.filter(Boolean), ...regionHeaderBoxes]);
+  const res = normalizeBounds(nodeBoxes, regionBoxes, edgeRoutes, edges, 12);
+  return res.width < available * 1.75 ? res : res;
+}
+
+/**
  * Keep the graph local: Dagre mutates its labels. Only synthetic keys enter
  * graphlib; user labels need not be unique, ASCII, or safe object keys.
  * @param {LayoutNode[]} nodes
@@ -1049,5 +1220,11 @@ export function arrange(nodes, edges, regions, direction, available = 720, autoW
       dy += h + 12;
     }
   }
-  return normalizeBounds(nodeBoxes, regionBoxes, edgeRoutes, edges, MARGIN);
+  const res = normalizeBounds(nodeBoxes, regionBoxes, edgeRoutes, edges, MARGIN);
+  // On mobile/narrow viewports, if dagre still placed sibling compartments side-by-side into an ultra-wide canvas, stack them vertically.
+  if (available < 560 && regions.length >= 2 && res.width > available * 1.65) {
+    const stacked = arrangeStackedRegions(nodes, edges, regions, available);
+    if (stacked && stacked.width < res.width * 0.78) return stacked;
+  }
+  return res;
 }

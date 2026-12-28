@@ -9,8 +9,6 @@ import {
 import {position, scene} from './scene.js';
 import {font, typeset} from './text.js';
 
-const MIN_READABLE_SCALE = 0.68;
-
 function Caption({block, x, y, color = ink}: {
   block: ReturnType<typeof typeset>; x: number; y: number; color?: string;
 }) {
@@ -195,12 +193,10 @@ export function Figure({elements, parts, direction, title}: SheetProps) {
     </svg>;
   };
 
-  // Enforce a minimum readable scale on narrow/mobile screens so text never shrinks below ~9.5px.
-  const minReadableW = layout ? Math.round(layout.width * MIN_READABLE_SCALE) : 0;
-  const needsScroll = Boolean(layout && layout.width > width && minReadableW > width);
-  const inlineSvgStyle: CSSProperties = needsScroll
-    ? {display: 'block', margin: '0 auto', width: minReadableW, minWidth: minReadableW, height: 'auto', fontFamily: font}
-    : {display: 'block', margin: 'auto', width: '100%', maxWidth: layout?.width, height: 'auto', fontFamily: font};
+  // Always fit 100% inside the container so diagrams are never clipped off-screen; tap or use ⤢ for fullscreen pinch-zoom.
+  const inlineSvgStyle: CSSProperties = {
+    display: 'block', margin: 'auto', width: '100%', maxWidth: layout?.width, height: 'auto', fontFamily: font,
+  };
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -254,7 +250,8 @@ export function Figure({elements, parts, direction, title}: SheetProps) {
         : <span/>}
       {layout && <button type="button" onClick={openModal} aria-label="Expand figure" title="Expand" style={{...iconBtnStyle, flexShrink: 0}}>⤢</button>}
     </div>
-    <div ref={ref} style={{width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch'}}>
+    <div ref={ref} onClick={layout && layout.width > width * 1.25 ? openModal : undefined}
+      style={{width: '100%', overflow: 'hidden', cursor: layout && layout.width > width * 1.25 ? 'zoom-in' : undefined}}>
       {renderSvg('', inlineSvgStyle)}
     </div>
     {keys.length > 0 && <div style={{display: 'flex', flexWrap: 'wrap', gap: '6px 16px', padding: '8px 12px 12px'}}>
