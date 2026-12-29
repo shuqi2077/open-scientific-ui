@@ -176,6 +176,9 @@
     .pg-canvas svg {
       max-width: 100%; height: auto; display: block;
     }
+    .pg-canvas.mobile-preview svg {
+      max-width: 360px; width: 100%; border: 1px dashed rgba(148,163,184,0.45); border-radius: 12px; padding: 6px;
+    }
 
     /* Gallery Grid */
     .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
@@ -356,6 +359,11 @@
               <option value="TB">Direction: TB</option>
               <option value="BT">Direction: BT</option>
               <option value="cycle">Direction: cycle</option>
+            </select>
+            <select class="pg-select" id="pgViewport" aria-label="Viewport">
+              <option value="auto">Viewport: Auto</option>
+              <option value="880">Viewport: Desktop (880px)</option>
+              <option value="360">Viewport: Mobile (360px)</option>
             </select>
           </div>
           <div class="pg-controls">
@@ -974,6 +982,7 @@ export function StreamingDiagram() {
     const presetSel = document.getElementById('pgPreset');
     const themeSel = document.getElementById('pgTheme');
     const dirSel = document.getElementById('pgDir');
+    const vpSel = document.getElementById('pgViewport');
     const canvas = document.getElementById('pgCanvas');
     const auditPill = document.getElementById('pgAudit');
     const sizeMeta = document.getElementById('pgSizeMeta');
@@ -1004,6 +1013,26 @@ export function StreamingDiagram() {
       await renderNow();
     }
 
+    function resolvePreviewWidth() {
+      if (vpSel.value === '360') return 360;
+      if (vpSel.value === '880') return 880;
+      const cw = canvas.clientWidth ? canvas.clientWidth - 32 : window.innerWidth - 48;
+      return cw > 0 && cw < 480 ? 360 : 880;
+    }
+
+    let lastAutoTier = resolvePreviewWidth();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => {
+        if (vpSel.value !== 'auto') return;
+        const nextTier = resolvePreviewWidth();
+        if (nextTier !== lastAutoTier) {
+          lastAutoTier = nextTier;
+          void renderNow();
+        }
+      });
+      ro.observe(canvas);
+    }
+
     let timer = 0;
     async function renderNow() {
       if (!engine) return;
@@ -1016,6 +1045,8 @@ export function StreamingDiagram() {
         return;
       }
       const activeTheme = themeSel.value || spec.theme || 'textbook';
+      const activeWidth = resolvePreviewWidth();
+      canvas.classList.toggle('mobile-preview', vpSel.value === '360');
       const activeSpec = {
         ...spec,
         theme: activeTheme,
@@ -1026,9 +1057,9 @@ export function StreamingDiagram() {
           parts: allParts,
           domains: [],
           theme: activeTheme,
-          width: 880,
+          width: activeWidth,
         });
-        const audit = engine.auditFigureGeometry(activeSpec, allParts, {width: 880});
+        const audit = engine.auditFigureGeometry(activeSpec, allParts, {width: activeWidth});
         lastSvgXml = svgXml;
         canvas.style.background = activeTheme === 'dark' ? '#0f172a' : '#ffffff';
         canvas.innerHTML = svgXml.replace(/<\?xml[^>]*\?>\s*/, '');
@@ -1061,6 +1092,7 @@ export function StreamingDiagram() {
     });
     themeSel.addEventListener('change', () => { void renderNow(); });
     dirSel.addEventListener('change', () => { void renderNow(); });
+    vpSel.addEventListener('change', () => { void renderNow(); });
     editor.addEventListener('input', scheduleRender);
 
     document.getElementById('pgCopyJson').addEventListener('click', async (e) => {

@@ -41,11 +41,24 @@ const Transistor = defineFigurePart('Transistor', 'Transistor symbol (ports: bas
     const pnp = kind === 'pnp';
     return glyph(98, 92, _jsxs("g", { stroke: ink, strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round", fill: "none", children: [_jsx("circle", { cx: 52, cy: 46, r: 30, fill: "#f6f9fe", stroke: "#b6c6de", strokeWidth: 1.5 }), _jsx("path", { d: "M8 46H38M38 24V68" }), _jsx("path", { d: "M38 36L64 20V8" }), _jsx("path", { d: "M38 56L64 72V84" }), _jsx("path", { d: pnp ? 'M50 58L41 58L45 66Z' : 'M54 62L62 71L50 69Z', fill: coral, stroke: "none" })] }), ports);
 });
-const LogicGate = defineFigurePart('LogicGate', 'Digital logic gate symbol (ports: in1, in2, out; or in, out for not).', z.object({ label, kind: z.enum(['and', 'or', 'not', 'nand', 'nor', 'xor', 'xnor']).optional() }), ({ kind = 'and' }) => {
+const LogicGate = defineFigurePart('LogicGate', 'Digital logic gate symbol (ports: in1, in2, out; or in, out for not).', z.object({ label, kind: z.enum(['and', 'or', 'not', 'nand', 'nor', 'xor', 'xnor']).optional() }), ({ kind = 'and' }, ctx) => {
     const negated = kind === 'not' || kind === 'nand' || kind === 'nor' || kind === 'xnor';
     const isOr = kind === 'or' || kind === 'nor' || kind === 'xor' || kind === 'xnor';
     const isXor = kind === 'xor' || kind === 'xnor';
     const outX = negated ? 90 : 82;
+    const art = _jsxs("g", { stroke: ink, strokeWidth: 2.3, strokeLinecap: "round", strokeLinejoin: "round", fill: "none", children: [kind === 'not' ? _jsxs(_Fragment, { children: [_jsx("line", { x1: 6, y1: 34, x2: 30, y2: 34 }), _jsx("polygon", { points: "30,14 78,34 30,54", fill: "#eef4ff" })] }) : _jsxs(_Fragment, { children: [_jsx("line", { x1: 6, y1: 23, x2: isOr ? 32 : 28, y2: 23 }), _jsx("line", { x1: 6, y1: 45, x2: isOr ? 32 : 28, y2: 45 }), isXor && _jsx("path", { d: "M22 14Q33 34 22 54" }), isOr
+                        ? _jsx("path", { d: "M28 14H48C64 14 74 22 82 34C74 46 64 54 48 54H28Q39 34 28 14Z", fill: "#eef4ff" })
+                        : _jsx("path", { d: "M28 14H58A20 20 0 0 1 58 54H28Z", fill: "#eef4ff" })] }), negated && _jsx("circle", { cx: 84, cy: 34, r: 5, fill: "white" }), _jsx("line", { x1: outX, y1: 34, x2: 106, y2: 34 })] });
+    if (ctx.direction === 'TB' || ctx.direction === 'BT') {
+        const vPorts = kind === 'not'
+            ? { in: { x: 34, y: 6, side: 'top' }, out: { x: 34, y: 106, side: 'bottom' } }
+            : {
+                in1: { x: 23, y: 6, side: 'top' },
+                in2: { x: 45, y: 6, side: 'top' },
+                out: { x: 34, y: 106, side: 'bottom' },
+            };
+        return glyph(68, 112, _jsx("g", { transform: "translate(68 0) rotate(90)", children: art }), vPorts);
+    }
     const ports = kind === 'not'
         ? { in: { x: 6, y: 34, side: 'left' }, out: { x: 106, y: 34, side: 'right' } }
         : {
@@ -53,16 +66,25 @@ const LogicGate = defineFigurePart('LogicGate', 'Digital logic gate symbol (port
             in2: { x: 6, y: 45, side: 'left' },
             out: { x: 106, y: 34, side: 'right' },
         };
-    return glyph(112, 68, _jsxs("g", { stroke: ink, strokeWidth: 2.3, strokeLinecap: "round", strokeLinejoin: "round", fill: "none", children: [kind === 'not' ? _jsxs(_Fragment, { children: [_jsx("line", { x1: 6, y1: 34, x2: 30, y2: 34 }), _jsx("polygon", { points: "30,14 78,34 30,54", fill: "#eef4ff" })] }) : _jsxs(_Fragment, { children: [_jsx("line", { x1: 6, y1: 23, x2: isOr ? 32 : 28, y2: 23 }), _jsx("line", { x1: 6, y1: 45, x2: isOr ? 32 : 28, y2: 45 }), isXor && _jsx("path", { d: "M22 14Q33 34 22 54" }), isOr
-                        ? _jsx("path", { d: "M28 14H48C64 14 74 22 82 34C74 46 64 54 48 54H28Q39 34 28 14Z", fill: "#eef4ff" })
-                        : _jsx("path", { d: "M28 14H58A20 20 0 0 1 58 54H28Z", fill: "#eef4ff" })] }), negated && _jsx("circle", { cx: 84, cy: 34, r: 5, fill: "white" }), _jsx("line", { x1: outX, y1: 34, x2: 106, y2: 34 })] }), ports);
+    return glyph(112, 68, art, ports);
 });
-const OpAmp = symbol('OpAmp', 'Operational amplifier symbol (ports: plus, minus, out).', _jsxs("g", { stroke: ink, strokeWidth: 2.3, strokeLinecap: "round", strokeLinejoin: "round", fill: "none", children: [_jsx("line", { x1: 4, y1: 24, x2: 26, y2: 24 }), _jsx("line", { x1: 4, y1: 52, x2: 26, y2: 52 }), _jsx("polygon", { points: "26,10 86,38 26,66", fill: "#eef4ff" }), _jsx("line", { x1: 86, y1: 38, x2: 108, y2: 38 }), _jsx("path", { d: "M33 24h9M37.5 19.5v9", stroke: blue, strokeWidth: 2 }), _jsx("path", { d: "M33 52h9", stroke: coral, strokeWidth: 2 })] }), 112, 76, {
-    plus: { x: 4, y: 24, side: 'left' },
-    minus: { x: 4, y: 52, side: 'left' },
-    in1: { x: 4, y: 24, side: 'left' },
-    in2: { x: 4, y: 52, side: 'left' },
-    out: { x: 108, y: 38, side: 'right' },
+const OpAmp = defineFigurePart('OpAmp', 'Operational amplifier symbol (ports: plus, minus, out).', named(), (_val, ctx) => {
+    if (ctx.direction === 'TB' || ctx.direction === 'BT') {
+        return glyph(76, 112, _jsxs("g", { stroke: ink, strokeWidth: 2.3, strokeLinecap: "round", strokeLinejoin: "round", fill: "none", children: [_jsx("line", { x1: 24, y1: 4, x2: 24, y2: 26 }), _jsx("line", { x1: 52, y1: 4, x2: 52, y2: 26 }), _jsx("polygon", { points: "10,26 38,86 66,26", fill: "#eef4ff" }), _jsx("line", { x1: 38, y1: 86, x2: 38, y2: 108 }), _jsx("path", { d: "M19.5 37.5h9M24 33v9", stroke: blue, strokeWidth: 2 }), _jsx("path", { d: "M47.5 37.5h9", stroke: coral, strokeWidth: 2 })] }), {
+            plus: { x: 24, y: 4, side: 'top' },
+            minus: { x: 52, y: 4, side: 'top' },
+            in1: { x: 24, y: 4, side: 'top' },
+            in2: { x: 52, y: 4, side: 'top' },
+            out: { x: 38, y: 108, side: 'bottom' },
+        });
+    }
+    return glyph(112, 76, _jsxs("g", { stroke: ink, strokeWidth: 2.3, strokeLinecap: "round", strokeLinejoin: "round", fill: "none", children: [_jsx("line", { x1: 4, y1: 24, x2: 26, y2: 24 }), _jsx("line", { x1: 4, y1: 52, x2: 26, y2: 52 }), _jsx("polygon", { points: "26,10 86,38 26,66", fill: "#eef4ff" }), _jsx("line", { x1: 86, y1: 38, x2: 108, y2: 38 }), _jsx("path", { d: "M33 24h9M37.5 19.5v9", stroke: blue, strokeWidth: 2 }), _jsx("path", { d: "M33 52h9", stroke: coral, strokeWidth: 2 })] }), {
+        plus: { x: 4, y: 24, side: 'left' },
+        minus: { x: 4, y: 52, side: 'left' },
+        in1: { x: 4, y: 24, side: 'left' },
+        in2: { x: 4, y: 52, side: 'left' },
+        out: { x: 108, y: 38, side: 'right' },
+    });
 });
 const Switch = defineFigurePart('Switch', 'SPST electrical switch (ports: in, out).', z.object({ label, closed: z.boolean().optional() }), ({ closed = false }, ctx) => {
     const art = _jsxs("g", { stroke: ink, strokeWidth: 2.5, strokeLinecap: "round", fill: "none", children: [_jsx("line", { x1: 0, y1: 38, x2: 34, y2: 38 }), _jsx("line", { x1: 78, y1: 38, x2: 112, y2: 38 }), _jsx("line", { x1: 38, y1: 38, x2: 75, y2: closed ? 38 : 16, stroke: closed ? teal : coral, strokeWidth: 2.6 }), _jsx("circle", { cx: 36, cy: 38, r: 4, fill: "white" }), _jsx("circle", { cx: 76, cy: 38, r: 4, fill: "white" })] });
@@ -71,9 +93,12 @@ const Switch = defineFigurePart('Switch', 'SPST electrical switch (ports: in, ou
     }
     return glyph(112, 64, art, { in: { x: 0, y: 38, side: 'left' }, out: { x: 112, y: 38, side: 'right' } });
 });
-const Meter = defineFigurePart('Meter', 'Electrical meter or source (ports: in, out).', z.object({ label, kind: z.enum(['ammeter', 'voltmeter', 'oscilloscope', 'ac_source', 'dc_source']).optional() }), ({ kind = 'ammeter' }) => {
+const Meter = defineFigurePart('Meter', 'Electrical meter or source (ports: in, out).', z.object({ label, kind: z.enum(['ammeter', 'voltmeter', 'oscilloscope', 'ac_source', 'dc_source']).optional() }), ({ kind = 'ammeter' }, ctx) => {
     if (kind === 'oscilloscope') {
         return glyph(104, 80, _jsxs("g", { children: [_jsx("rect", { x: 10, y: 10, width: 84, height: 60, rx: 8, fill: "#eef4ff", stroke: ink, strokeWidth: 2.2 }), _jsx("rect", { x: 18, y: 18, width: 52, height: 44, rx: 4, fill: "#1f324d" }), _jsx("path", { d: "M22 40q6-14 12 0t12 0t12 0t8 0", fill: "none", stroke: "#6ee2dc", strokeWidth: 2, strokeLinecap: "round" }), _jsx("circle", { cx: 81, cy: 28, r: 4.5, fill: gold }), _jsx("circle", { cx: 81, cy: 46, r: 4.5, fill: coral })] }));
+    }
+    if (ctx.direction === 'TB' || ctx.direction === 'BT') {
+        return glyph(72, 108, _jsxs("g", { children: [_jsx("line", { x1: 36, y1: 0, x2: 36, y2: 30, stroke: ink, strokeWidth: 2.4 }), _jsx("line", { x1: 36, y1: 78, x2: 36, y2: 108, stroke: ink, strokeWidth: 2.4 }), _jsx("circle", { cx: 36, cy: 54, r: 24, fill: "#f6f9fe", stroke: ink, strokeWidth: 2.3 }), kind === 'ammeter' && _jsx("text", { x: 36, y: 61, textAnchor: "middle", fontSize: 20, fontWeight: 700, fill: blue, children: "A" }), kind === 'voltmeter' && _jsx("text", { x: 36, y: 61, textAnchor: "middle", fontSize: 20, fontWeight: 700, fill: violet, children: "V" }), kind === 'ac_source' && _jsx("path", { d: "M22 54q7-14 14 0t14 0", fill: "none", stroke: teal, strokeWidth: 2.6, strokeLinecap: "round" }), kind === 'dc_source' && _jsxs(_Fragment, { children: [_jsx("path", { d: "M30 43h12M36 37v12", stroke: coral, strokeWidth: 2.4, strokeLinecap: "round" }), _jsx("path", { d: "M30 66h12", stroke: blue, strokeWidth: 2.4, strokeLinecap: "round" })] })] }), { in: { x: 36, y: 0, side: 'top' }, out: { x: 36, y: 108, side: 'bottom' } });
     }
     return glyph(108, 72, _jsxs("g", { children: [_jsx("line", { x1: 0, y1: 36, x2: 30, y2: 36, stroke: ink, strokeWidth: 2.4 }), _jsx("line", { x1: 78, y1: 36, x2: 108, y2: 36, stroke: ink, strokeWidth: 2.4 }), _jsx("circle", { cx: 54, cy: 36, r: 24, fill: "#f6f9fe", stroke: ink, strokeWidth: 2.3 }), kind === 'ammeter' && _jsx("text", { x: 54, y: 43, textAnchor: "middle", fontSize: 20, fontWeight: 700, fill: blue, children: "A" }), kind === 'voltmeter' && _jsx("text", { x: 54, y: 43, textAnchor: "middle", fontSize: 20, fontWeight: 700, fill: violet, children: "V" }), kind === 'ac_source' && _jsx("path", { d: "M40 36q7-14 14 0t14 0", fill: "none", stroke: teal, strokeWidth: 2.6, strokeLinecap: "round" }), kind === 'dc_source' && _jsxs(_Fragment, { children: [_jsx("path", { d: "M48 25h12M54 19v12", stroke: coral, strokeWidth: 2.4, strokeLinecap: "round" }), _jsx("path", { d: "M48 48h12", stroke: blue, strokeWidth: 2.4, strokeLinecap: "round" })] })] }), { in: { x: 0, y: 36, side: 'left' }, out: { x: 108, y: 36, side: 'right' } });
 });

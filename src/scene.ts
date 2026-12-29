@@ -75,6 +75,7 @@ export interface SceneOptions {
   direction?: Direction;
   theme?: FigureTheme;
   streaming?: boolean;
+  width?: number;
 }
 
 export function scene(
@@ -85,6 +86,8 @@ export function scene(
   const direction = options.direction ?? 'auto';
   const theme = options.theme ?? 'textbook';
   const streaming = options.streaming ?? false;
+  const availWidth = options.width && options.width > 0 ? options.width : 880;
+  const mobile = availWidth < 480;
 
   const rawItems: RawItem[] = [];
   const links: Link[] = [];
@@ -215,10 +218,10 @@ export function scene(
     else if (down > horiz) globalAxis = 'TB';
   }
 
-  const items: Item[] = rawItems.map((raw, idx) => {
-    let localAxis: FlowAxis = globalAxis;
+  const buildItemsForAxis = (axisOverride?: FlowAxis): Item[] => rawItems.map((raw, idx) => {
+    let localAxis: FlowAxis = axisOverride ?? globalAxis;
     const myPlace = placements.get(idx);
-    if (myPlace && direction === 'auto') {
+    if (!axisOverride && myPlace && direction === 'auto') {
       let localDown = 0, localUp = 0, localHoriz = 0;
       for (const l of links) {
         const a = rawItemIndex(l.from), b = rawItemIndex(l.to);
@@ -236,6 +239,8 @@ export function scene(
     const art = part?.glyph(raw.props, {direction: localAxis, theme}) ?? fallbackGlyph(raw.type, raw.label);
     return {key: raw.key, statement: raw.statement, label: raw.label, art};
   });
+
+  const items: Item[] = buildItemsForAxis();
 
   const itemIndex = lookup(items);
   const groupIndex = lookup(rawGroups);
@@ -330,7 +335,7 @@ export function scene(
   const regions = keptRaw.map((rawIdx, idx) => {
     const group = rawGroups[rawIdx];
     const shape: CompartmentShape = group.shape ?? 'box';
-    const caption = typeset(group.label, 190, 13);
+    const caption = typeset(group.label, mobile ? 156 : 190, mobile ? 12.5 : 13);
     const parent = rawParent[rawIdx] >= 0 ? (remap.get(rawParent[rawIdx]) ?? -1) : -1;
     const extraPad = shape === 'cell' ? 14 : shape === 'nucleus' || shape === 'vesicle' ? 10 : 0;
     const headerPad = (caption.height ? caption.height + 10 : 8) + extraPad;
@@ -343,7 +348,7 @@ export function scene(
       members: rawMembers[rawIdx],
       children: [] as number[],
       headerPad,
-      minWidth: caption.width ? caption.width + 28 + extraPad * 2 : 0,
+      minWidth: caption.width ? caption.width + (mobile ? 22 : 28) + extraPad * 2 : 0,
       index: idx,
     };
   });
@@ -396,8 +401,8 @@ export function scene(
     const src = resolveEndpointWithPort(a, fromPort);
     const dst = resolveEndpointWithPort(b, toPort);
     if (src.node < 0 || dst.node < 0) return [];
-    const caption = typeset(label ?? '', 130, 12);
-    const subCaption = typeset(sublabel ?? '', 130, 10.5);
+    const caption = typeset(label ?? '', mobile ? 100 : 130, mobile ? 11.5 : 12);
+    const subCaption = typeset(sublabel ?? '', mobile ? 106 : 130, mobile ? 10 : 10.5);
     const textW = Math.max(caption.width, subCaption.width);
     const textH = caption.height + (caption.height && subCaption.height ? 3 : 0) + subCaption.height;
     return [{
@@ -411,15 +416,24 @@ export function scene(
       tone: (tone ?? 'slate') as ConnectorTone,
       caption,
       subCaption,
-      width: textW ? textW + 12 : 0,
+      width: textW ? textW + (mobile ? 10 : 12) : 0,
       height: textH ? textH + 6 : 0,
     }];
   });
 
-  // Compact textbook proportions when rendering dense multi-step diagrams (7+ connected or placed nodes).
-  const dense = (edges.length > 0 || placements.size > 0) && items.length >= 7;
-  const artScale = dense ? 0.78 : 1;
+  // Compact textbook proportions when rendering dense multi-step diagrams or narrow mobile viewports.
+  const hasStructure = edges.length > 0 || placements.size > 0;
+  const dense = hasStructure && (items.length >= 7 || (mobile && items.length >= 4));
+  const artScale = mobile && hasStructure
+    ? (items.length >= 6 ? 0.74 : 0.84)
+    : (dense ? 0.78 : 1);
   const captionFontSize = dense ? 13 : 14.5;
+
+  const nodeDegrees = new Array<number>(items.length).fill(0);
+  for (const e of edges) {
+    nodeDegrees[e.from]++;
+    nodeDegrees[e.to]++;
+  }
 
   const itemAncestors = items.map((_, i) => {
     const list: (typeof regions)[number][] = [];
@@ -451,13 +465,32 @@ export function scene(
     return hasRoot ? hasInternalIn : new Set<number>();
   });
 
-  const nodes = items.map((item, i) => {
+  let maxPlacedRow = -1, maxPlacedCol = 0;
+  for (const p of placements.values()) {
+    maxPlacedRow = Math.max(maxPlacedRow, p.row);
+    maxPlacedCol = Math.max(maxPlacedCol, p.col);
+  }
+  let bottomPlacedCount = 0;
+  if (maxPlacedRow >= 1) {
+    for (const p of placements.values()) {
+      if (p.row === maxPlacedRow) bottomPlacedCount++;
+    }
+  }
+
+  const buildSceneNodes = (sourceItems: Item[]) => sourceItems.map((item, i) => {
     const scaledW = Math.round(item.art.width * artScale);
     const scaledH = Math.round(item.art.height * artScale);
-    const captionLimit = item.art.width === 0 ? 250 : Math.max(dense ? 132 : 160, scaledW + 18);
+    const myPl = placements.get(i);
+    const isFooterSummary = !myPl || (myPl.row === maxPlacedRow && bottomPlacedCount === 1 && maxPlacedCol >= 1);
+    const isDetachedNote = item.art.width === 0 && nodeDegrees[i] === 0 && itemOwner[i] < 0 && hasStructure && isFooterSummary;
+    const captionLimit = item.art.width === 0
+      ? (isDetachedNote
+          ? (mobile ? Math.min(280, Math.max(190, availWidth - 48)) : 260)
+          : (mobile && hasStructure ? 138 : 250))
+      : Math.max(mobile ? 114 : (dense ? 132 : 160), scaledW + (mobile ? 14 : 18));
     const caption = typeset(item.label, captionLimit, captionFontSize);
     const gap = caption.height && scaledH ? (dense ? 5 : 7) : 0;
-    const padBox = dense ? 10 : 14;
+    const padBox = mobile ? 9 : (dense ? 10 : 14);
     const visualW = Math.max(scaledW, caption.width) + padBox;
     const visualH = scaledH + caption.height + gap + padBox;
 
@@ -475,15 +508,16 @@ export function scene(
     }
 
     const ancestors = itemAncestors[i];
+    const sideUnit = mobile ? 8 : SIDE_PAD;
     const lrTopInset = ancestors.reduce((sum, r) => sum + r.headerPad, 0);
     const tbTopInset = ancestors.reduce((sum, r) => sum + (internalNonTop[r.index].has(i) ? 0 : r.headerPad), 0);
-    const sidePad = ancestors.length * SIDE_PAD;
+    const sidePad = ancestors.length * sideUnit;
     const bottomPad = ancestors.length * BOTTOM_PAD;
 
     let width = visualW + sidePad * 2;
     ancestors.forEach((r, idx) => {
       if (r.members.length + r.children.length === 1 && r.minWidth > 0) {
-        const outerPad = (ancestors.length - 1 - idx) * SIDE_PAD * 2;
+        const outerPad = (ancestors.length - 1 - idx) * sideUnit * 2;
         width = Math.max(width, r.minWidth + outerPad);
       }
     });
@@ -509,23 +543,37 @@ export function scene(
     };
   });
 
-  return {nodes, edges, regions, keys, hasPlacements: placements.size > 0};
+  const nodes = buildSceneNodes(items);
+  const axisCache = new Map<FlowAxis, typeof nodes>([[globalAxis, nodes]]);
+  const nodesForAxis = (axis: FlowAxis) => {
+    const hit = axisCache.get(axis);
+    if (hit) return hit;
+    const built = buildSceneNodes(buildItemsForAxis(axis));
+    axisCache.set(axis, built);
+    return built;
+  };
+
+  return {nodes, edges, regions, keys, hasPlacements: placements.size > 0, nodesForAxis};
 }
 
 export type {Direction};
 export function position(data: ReturnType<typeof scene>, direction: Direction, available: number) {
-  const {nodes, edges, regions, hasPlacements} = data;
+  const {nodes, edges, regions, hasPlacements, nodesForAxis} = data;
   if (direction === 'cycle') {
-    return arrange(nodes, edges, regions, 'cycle', available, false);
+    const res = arrange(nodes, edges, regions, 'cycle', available, false);
+    return {...res, renderedNodes: nodes};
   }
   if (hasPlacements) {
-    return arrange(nodes, edges, regions, 'spatial', available, false);
+    const res = arrange(nodes, edges, regions, 'spatial', available, false);
+    return {...res, renderedNodes: nodes};
   }
   const forAxis = (axis: 'LR' | 'TB' | 'BT') => {
+    const axisNodes = nodesForAxis ? nodesForAxis(axis) : nodes;
     const adjusted = axis === 'TB' || axis === 'BT'
-      ? nodes.map(n => ({...n, topInset: n.tbTopInset, height: n.visualH + n.tbTopInset + n.bottomPad}))
-      : nodes;
-    return arrange(adjusted, edges, regions, axis, available, direction === 'auto');
+      ? axisNodes.map(n => ({...n, topInset: n.tbTopInset, height: n.visualH + n.tbTopInset + n.bottomPad}))
+      : axisNodes;
+    const res = arrange(adjusted, edges, regions, axis, available, direction === 'auto');
+    return {...res, renderedNodes: axisNodes};
   };
   if (direction === 'BT') {
     return forAxis('BT');
@@ -536,9 +584,9 @@ export function position(data: ReturnType<typeof scene>, direction: Direction, a
     const vertical = forAxis('TB');
     return vertical.width < first.width ? vertical : first;
   }
-  if (direction === 'LR' && available < 560 && first.width > available * 1.45) {
+  if (direction === 'LR' && available < 560 && first.width > available * 1.18) {
     const vertical = forAxis('TB');
-    if (vertical.width < first.width * 0.72) return vertical;
+    if (vertical.width < first.width * 0.82) return vertical;
   }
   if (direction === 'LR' && first.width > Math.max(available * 2.1, 1600)) {
     const vertical = forAxis('TB');

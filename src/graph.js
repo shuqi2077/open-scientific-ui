@@ -176,30 +176,50 @@ function resolveAutoPorts(nodes, edges, nodeBoxes) {
     if (!ports || !box) continue;
 
     if (ports.in1 && ports.in2) {
+      const inVertical = ports.in1.side === 'top' || ports.in1.side === 'bottom';
       const incoming = [];
       edges.forEach((e, idx) => {
         if (e.to === i && (e.toRegion ?? -1) < 0 && !toPorts[idx] && nodeBoxes[e.from]) {
           const src = nodeBoxes[e.from];
-          if (src.x <= box.x + box.width * 0.25) incoming.push(idx);
+          if (inVertical) {
+            const ok = ports.in1.side === 'top'
+              ? src.y <= box.y + box.height * 0.25
+              : src.y >= box.y - box.height * 0.25;
+            if (ok) incoming.push(idx);
+          } else if (src.x <= box.x + box.width * 0.25) {
+            incoming.push(idx);
+          }
         }
       });
       if (incoming.length === 2) {
-        incoming.sort((a, b) => nodeBoxes[edges[a].from].y - nodeBoxes[edges[b].from].y);
+        incoming.sort((a, b) => inVertical
+          ? nodeBoxes[edges[a].from].x - nodeBoxes[edges[b].from].x
+          : nodeBoxes[edges[a].from].y - nodeBoxes[edges[b].from].y);
         toPorts[incoming[0]] = 'in1';
         toPorts[incoming[1]] = 'in2';
       }
     }
 
     if (ports.out1 && ports.out2) {
+      const outVertical = ports.out1.side === 'top' || ports.out1.side === 'bottom';
       const outgoing = [];
       edges.forEach((e, idx) => {
         if (e.from === i && (e.fromRegion ?? -1) < 0 && !fromPorts[idx] && nodeBoxes[e.to]) {
           const dst = nodeBoxes[e.to];
-          if (dst.x >= box.x - box.width * 0.25) outgoing.push(idx);
+          if (outVertical) {
+            const ok = ports.out1.side === 'bottom'
+              ? dst.y >= box.y - box.height * 0.25
+              : dst.y <= box.y + box.height * 0.25;
+            if (ok) outgoing.push(idx);
+          } else if (dst.x >= box.x - box.width * 0.25) {
+            outgoing.push(idx);
+          }
         }
       });
       if (outgoing.length === 2) {
-        outgoing.sort((a, b) => nodeBoxes[edges[a].to].y - nodeBoxes[edges[b].to].y);
+        outgoing.sort((a, b) => outVertical
+          ? nodeBoxes[edges[a].to].x - nodeBoxes[edges[b].to].x
+          : nodeBoxes[edges[a].to].y - nodeBoxes[edges[b].to].y);
         fromPorts[outgoing[0]] = 'out1';
         fromPorts[outgoing[1]] = 'out2';
       }
@@ -412,22 +432,39 @@ function deflectBlockedEdges(nodes, edges, nodeBoxes, edgeRoutes, fromPorts, toP
       }
     }
 
-    // Fallback 2-bend orthogonal-ish corridor around wide blockers if single quadratic Bezier still grazes
+    // Fallback orthogonal corridor channels (center aisle + local flanks + global outer margins)
     if (bestScore >= 100000) {
-      for (const side of [-1, 1]) {
-        const flankX = side < 0
-          ? Math.min(va.x - va.width / 2, vb.x - vb.width / 2) - 44
-          : Math.max(va.x + va.width / 2, vb.x + vb.width / 2) + 44;
+      let globalLeft = Infinity, globalRight = -Infinity;
+      for (const vbItem of visualBoxes) {
+        if (!vbItem) continue;
+        globalLeft = Math.min(globalLeft, vbItem.x - vbItem.width / 2);
+        globalRight = Math.max(globalRight, vbItem.x + vbItem.width / 2);
+      }
+      const corridorXs = [
+        (va.x + vb.x) / 2,
+        0,
+        Math.min(va.x - va.width / 2, vb.x - vb.width / 2) - 28,
+        Math.max(va.x + va.width / 2, vb.x + vb.width / 2) + 28,
+        globalLeft - 22 - (eIdx % 3) * 8,
+        globalRight + 22 + (eIdx % 3) * 8,
+      ];
+      for (const flankX of corridorXs) {
+        if (!Number.isFinite(flankX)) continue;
         const p0 = smartNodeExit(nodes[edge.from], a, flankX, va.y, fromPorts[eIdx]);
         const p3 = smartNodeExit(nodes[edge.to], b, flankX, vb.y, toPorts[eIdx]);
         const pts = [
           p0,
-          {x: flankX, y: p0.y + (p3.y - p0.y) * 0.2},
-          {x: flankX, y: p0.y + (p3.y - p0.y) * 0.8},
+          {x: flankX, y: p0.y},
+          {x: flankX, y: p3.y},
           p3,
         ];
-        const hits = countPolylineHits(pts, /** @type {Box[]} */ (visualBoxes), edge.from, edge.to, 4);
-        const score = hits * 100000 + Math.abs(flankX - mx) * 1.2;
+        const hits = countPolylineHits(pts, /** @type {Box[]} */ (visualBoxes), edge.from, edge.to, 3.5);
+        const widthCost = flankX < globalLeft
+          ? (globalLeft - flankX) * 2.2
+          : flankX > globalRight
+            ? (flankX - globalRight) * 2.2
+            : 0;
+        const score = hits * 100000 + Math.abs(flankX - mx) * 0.9 + widthCost;
         if (score < bestScore) {
           bestScore = score;
           bestRoute = {x: flankX, y: (p0.y + p3.y) / 2, points: pts};
@@ -494,9 +531,10 @@ function computeRegionBoxes(nodes, nodeBoxes, regions, g) {
     // Expand rounded organic chrome (cell, nucleus, vesicle) if any member corner approaches the curved corner arc
     if (region.shape === 'cell' || region.shape === 'nucleus' || region.shape === 'vesicle') {
       let w = right - left, h = bottom - top;
+      const elongatedCap = Math.max(w, h) > Math.min(w, h) * 1.5 ? 76 : Infinity;
       const rx = region.shape === 'cell'
         ? Math.min(68, Math.min(w, h) * 0.24)
-        : Math.min(w / 2, h / 2, Math.max(38, Math.min(w, h) * (region.shape === 'nucleus' ? 0.42 : 0.46)));
+        : Math.min(elongatedCap, w / 2, h / 2, Math.max(38, Math.min(w, h) * (region.shape === 'nucleus' ? 0.42 : 0.46)));
       if (rx > 22) {
         const cx = (left + right) / 2, cy = (top + bottom) / 2;
         const innerR = Math.max(8, rx - 8);
@@ -770,17 +808,37 @@ function rerouteRegionEdges(nodes, edges, edgeRoutes, nodeBoxes, regionBoxes) {
  */
 function arrangeSpatial(nodes, edges, regions, available = 720) {
   const compact = available < 560;
+  const ultraCompact = available < 430;
   const n = nodes.length;
   const degree = new Array(n).fill(0);
   for (const e of edges) { degree[e.from]++; degree[e.to]++; }
   const hasAnyPlaced = nodes.some(nd => Boolean(nd.place));
+  let maxPlacedRow = -1, maxPlacedCol = 0;
+  for (let i = 0; i < n; i++) {
+    if (nodes[i].place) {
+      maxPlacedRow = Math.max(maxPlacedRow, nodes[i].place.row);
+      maxPlacedCol = Math.max(maxPlacedCol, nodes[i].place.col);
+    }
+  }
+  const bottomRowCount = maxPlacedRow >= 1
+    ? nodes.filter(nd => nd.place && nd.place.row === maxPlacedRow).length
+    : 0;
+
   /** @type {number[]} */
   const footerNodes = [];
   /** @type {Set<number>} */
   const footerSet = new Set();
   if (hasAnyPlaced) {
     for (let i = 0; i < n; i++) {
-      if (!nodes[i].place && degree[i] === 0 && (nodes[i].regionId ?? -1) < 0) {
+      const unplacedNote = !nodes[i].place && degree[i] === 0 && (nodes[i].regionId ?? -1) < 0;
+      const placedBottomSummary = Boolean(nodes[i].place)
+        && nodes[i].place.row === maxPlacedRow
+        && bottomRowCount === 1
+        && maxPlacedCol >= 1
+        && degree[i] === 0
+        && (nodes[i].scaledW ?? 0) === 0
+        && (nodes[i].regionId ?? -1) < 0;
+      if (unplacedNote || placedBottomSummary) {
         footerNodes.push(i);
         footerSet.add(i);
       }
@@ -791,7 +849,7 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
   const coords = new Array(n).fill(null);
   let maxRow = 0;
   for (let i = 0; i < n; i++) {
-    if (nodes[i].place) {
+    if (nodes[i].place && !footerSet.has(i)) {
       coords[i] = {col: nodes[i].place.col, row: nodes[i].place.row};
       maxRow = Math.max(maxRow, coords[i].row);
     }
@@ -967,8 +1025,8 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
     regRightPad[i] = padX + childRight;
   }
 
-  const colGap = new Array(Math.max(0, numCols - 1)).fill(compact ? 40 : 56);
-  const rowGap = new Array(Math.max(0, numRows - 1)).fill(compact ? 36 : 46);
+  const colGap = new Array(Math.max(0, numCols - 1)).fill(ultraCompact ? 30 : compact ? 40 : 56);
+  const rowGap = new Array(Math.max(0, numRows - 1)).fill(ultraCompact ? 30 : compact ? 36 : 46);
 
   /** @type {Map<number, {gapRow: number, enterGap: number, exitGap: number, dir: number}>} */
   const corridorBypass = new Map();
@@ -1056,12 +1114,13 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
     if (!a || !b) continue;
     if (Math.abs(a.col - b.col) === 1) {
       const gIdx = Math.min(a.col, b.col);
-      const maxColCap = compact ? 136 : 168;
-      colGap[gIdx] = Math.max(colGap[gIdx], Math.min(maxColCap, (e.width || 0) + (a.row === b.row ? (compact ? 42 : 54) : (compact ? 36 : 46))));
+      const maxColCap = ultraCompact ? 128 : compact ? 144 : 168;
+      const horizPad = a.row === b.row ? (ultraCompact ? 36 : compact ? 44 : 54) : (ultraCompact ? 26 : compact ? 36 : 46);
+      colGap[gIdx] = Math.max(colGap[gIdx], Math.min(maxColCap, (e.width || 0) + horizPad));
     }
     if (a.col === b.col && Math.abs(a.row - b.row) === 1) {
       const gIdx = Math.min(a.row, b.row);
-      rowGap[gIdx] = Math.max(rowGap[gIdx], Math.min(compact ? 98 : 116, (e.height || 0) + (compact ? 34 : 42)));
+      rowGap[gIdx] = Math.max(rowGap[gIdx], Math.min(ultraCompact ? 90 : compact ? 98 : 116, (e.height || 0) + (ultraCompact ? 28 : compact ? 34 : 42)));
     }
   }
   for (let c = 0; c < numCols - 1; c++) {
@@ -1262,7 +1321,248 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
       fy += h + 12;
     }
   }
-  return normalizeBounds(nodeBoxes, regionBoxes, edgeRoutes, edges, compact ? 12 : 18);
+  return normalizeBounds(nodeBoxes, regionBoxes, edgeRoutes, edges, ultraCompact ? 9 : compact ? 12 : 18);
+}
+
+/**
+ * Lay out cyclic processes on narrow mobile screens (< 480px) as a 2-column vertical capsule
+ * racetrack loop with feeders stacked above and products stacked below, keeping full inline legibility.
+ * @param {LayoutNode[]} nodes
+ * @param {LayoutEdge[]} edges
+ * @param {LayoutRegion[]} regions
+ * @param {number[]} order
+ * @param {number[]} slotOf
+ * @param {number[]} tributaries
+ * @param {number[]} detached
+ */
+function arrangeCycleRacetrack(nodes, edges, regions, order, slotOf, tributaries, detached) {
+  const n = nodes.length;
+  const ringCount = order.length;
+  const even = ringCount % 2 === 0;
+  const rightLen = even ? ringCount / 2 : Math.floor((ringCount - 1) / 2);
+  const numRows = even ? rightLen : rightLen + 1;
+
+  /** @type {{side: -1 | 0 | 1, row: number}[]} */
+  const slotPos = new Array(ringCount);
+  if (even) {
+    for (let s = 0; s < rightLen; s++) slotPos[s] = {side: 1, row: s};
+    for (let s = rightLen; s < ringCount; s++) slotPos[s] = {side: -1, row: ringCount - 1 - s};
+  } else {
+    slotPos[0] = {side: 0, row: 0};
+    for (let s = 1; s <= rightLen; s++) slotPos[s] = {side: 1, row: s};
+    for (let s = rightLen + 1; s < ringCount; s++) slotPos[s] = {side: -1, row: ringCount - s};
+  }
+
+  let leftW = 104, rightW = 104;
+  for (let s = 0; s < ringCount; s++) {
+    const w = nodes[order[s]].visualW;
+    if (slotPos[s].side < 0) leftW = Math.max(leftW, w);
+    else if (slotPos[s].side > 0) rightW = Math.max(rightW, w);
+  }
+  for (const tIdx of tributaries) {
+    const w = nodes[tIdx].visualW;
+    leftW = Math.max(leftW, Math.min(165, w));
+    rightW = Math.max(rightW, Math.min(165, w));
+  }
+
+  let horizTurnLabelW = 0;
+  const rowVertLabelH = new Array(Math.max(0, numRows - 1)).fill(0);
+  for (const e of edges) {
+    const sa = slotOf[e.from], sb = slotOf[e.to];
+    if (sa < 0 || sb < 0) continue;
+    const pa = slotPos[sa], pb = slotPos[sb];
+    if (pa.side !== pb.side) {
+      horizTurnLabelW = Math.max(horizTurnLabelW, e.width || 0);
+    } else if (Math.abs(pa.row - pb.row) === 1) {
+      const r = Math.min(pa.row, pb.row);
+      rowVertLabelH[r] = Math.max(rowVertLabelH[r], e.height || 0);
+    }
+  }
+
+  const centerGap = Math.max(52, Math.min(108, horizTurnLabelW + 22));
+  const leftX = -(centerGap / 2 + leftW / 2);
+  const rightX = +(centerGap / 2 + rightW / 2);
+
+  const rowH = new Array(numRows).fill(56);
+  for (let s = 0; s < ringCount; s++) {
+    const r = slotPos[s].row;
+    rowH[r] = Math.max(rowH[r], nodes[order[s]].visualH);
+  }
+  const rowCenterY = new Array(numRows).fill(0);
+  let cy = 0;
+  for (let r = 0; r < numRows; r++) {
+    rowCenterY[r] = cy + rowH[r] / 2;
+    const gap = r < numRows - 1 ? Math.max(42, rowVertLabelH[r] + 24) : 0;
+    cy += rowH[r] + gap;
+  }
+
+  /** @type {(Box & {topInset?:number})[]} */
+  const nodeBoxes = new Array(n);
+  for (let s = 0; s < ringCount; s++) {
+    const idx = order[s];
+    const {side, row} = slotPos[s];
+    nodeBoxes[idx] = {
+      x: side < 0 ? leftX : side > 0 ? rightX : 0,
+      y: rowCenterY[row],
+      width: nodes[idx].visualW,
+      height: nodes[idx].visualH,
+      topInset: 0,
+    };
+  }
+
+  const prelimRegions = computeRegionBoxes(nodes, nodeBoxes, regions, null);
+
+  /** @type {number[]} */
+  const feeders = [];
+  /** @type {number[]} */
+  const products = [];
+  for (const tIdx of tributaries) {
+    const hasOutToRing = edges.some(e => e.from === tIdx && slotOf[e.to] >= 0);
+    const hasInFromRing = edges.some(e => e.to === tIdx && slotOf[e.from] >= 0);
+    if (hasOutToRing && !hasInFromRing) feeders.push(tIdx);
+    else products.push(tIdx);
+  }
+
+  if (feeders.length > 0) {
+    let topEdge = 0;
+    for (let s = 0; s < ringCount; s++) {
+      const b = nodeBoxes[order[s]];
+      topEdge = Math.min(topEdge, b.y - b.height / 2);
+    }
+    prelimRegions.forEach((rb, rIdx) => {
+      if (!rb?.height) return;
+      const allFeedersInside = feeders.every(f => (nodes[f].regionId ?? -1) === rIdx);
+      if (!allFeedersInside) {
+        topEdge = Math.min(topEdge, rb.y - rb.height / 2);
+      }
+    });
+    let maxFeederEdgeLabelH = 0;
+    for (const e of edges) {
+      if (feeders.includes(e.from)) maxFeederEdgeLabelH = Math.max(maxFeederEdgeLabelH, e.height || 0);
+    }
+    let curBottom = topEdge - Math.max(44, maxFeederEdgeLabelH + 24);
+    for (let i = feeders.length - 1; i >= 0; i -= 2) {
+      const pair = i >= 1 ? [feeders[i - 1], feeders[i]] : [feeders[0]];
+      const rH = Math.max(...pair.map(idx => nodes[idx].visualH));
+      const yCenter = curBottom - rH / 2;
+      if (pair.length === 1) {
+        const fIdx = pair[0];
+        const targets = edges.filter(e => e.from === fIdx && slotOf[e.to] >= 0).map(e => nodeBoxes[e.to]);
+        const targetX = targets.length
+          ? targets.reduce((sum, b) => sum + b.x, 0) / targets.length
+          : 0;
+        nodeBoxes[fIdx] = {
+          x: Math.max(leftX, Math.min(rightX, targetX)),
+          y: yCenter,
+          width: nodes[fIdx].visualW,
+          height: nodes[fIdx].visualH,
+          topInset: 0,
+        };
+      } else {
+        nodeBoxes[pair[0]] = {x: leftX, y: yCenter, width: nodes[pair[0]].visualW, height: nodes[pair[0]].visualH, topInset: 0};
+        nodeBoxes[pair[1]] = {x: rightX, y: yCenter, width: nodes[pair[1]].visualW, height: nodes[pair[1]].visualH, topInset: 0};
+      }
+      curBottom -= rH + 34;
+    }
+  }
+
+  if (products.length > 0) {
+    products.sort((a, b) => {
+      const srcsA = edges.filter(e => e.to === a && slotOf[e.from] >= 0).map(e => nodeBoxes[e.from]);
+      const srcsB = edges.filter(e => e.to === b && slotOf[e.from] >= 0).map(e => nodeBoxes[e.from]);
+      const yA = srcsA.length ? srcsA.reduce((s, bx) => s + bx.y, 0) / srcsA.length : 0;
+      const yB = srcsB.length ? srcsB.reduce((s, bx) => s + bx.y, 0) / srcsB.length : 0;
+      if (Math.abs(yB - yA) > 28) return yB - yA;
+      const xA = srcsA.length ? srcsA.reduce((s, bx) => s + bx.x, 0) / srcsA.length : 0;
+      const xB = srcsB.length ? srcsB.reduce((s, bx) => s + bx.x, 0) / srcsB.length : 0;
+      return xA - xB;
+    });
+    let botEdge = cy;
+    for (let s = 0; s < ringCount; s++) {
+      const b = nodeBoxes[order[s]];
+      botEdge = Math.max(botEdge, b.y + b.height / 2);
+    }
+    prelimRegions.forEach((rb, rIdx) => {
+      if (!rb?.height) return;
+      const anyOutside = products.some(p => (nodes[p].regionId ?? -1) !== rIdx);
+      if (anyOutside) botEdge = Math.max(botEdge, rb.y + rb.height / 2);
+    });
+    let curTop = botEdge + 54;
+    for (let i = 0; i < products.length; i += 2) {
+      const pair = i + 1 < products.length ? [products[i], products[i + 1]] : [products[i]];
+      if (pair.length === 2) {
+        const srcs0 = edges.filter(e => e.to === pair[0] && slotOf[e.from] >= 0).map(e => nodeBoxes[e.from]);
+        const srcs1 = edges.filter(e => e.to === pair[1] && slotOf[e.from] >= 0).map(e => nodeBoxes[e.from]);
+        const x0 = srcs0.length ? srcs0.reduce((s, bx) => s + bx.x, 0) / srcs0.length : -1;
+        const x1 = srcs1.length ? srcs1.reduce((s, bx) => s + bx.x, 0) / srcs1.length : 1;
+        if (x0 > x1) pair.reverse();
+      }
+      const rH = Math.max(...pair.map(idx => nodes[idx].visualH));
+      const yCenter = curTop + rH / 2;
+      if (pair.length === 1) {
+        nodeBoxes[pair[0]] = {x: 0, y: yCenter, width: nodes[pair[0]].visualW, height: nodes[pair[0]].visualH, topInset: 0};
+      } else {
+        nodeBoxes[pair[0]] = {x: leftX, y: yCenter, width: nodes[pair[0]].visualW, height: nodes[pair[0]].visualH, topInset: 0};
+        nodeBoxes[pair[1]] = {x: rightX, y: yCenter, width: nodes[pair[1]].visualW, height: nodes[pair[1]].visualH, topInset: 0};
+      }
+      curTop += rH + 46;
+    }
+  }
+
+  const regionBoxes = computeRegionBoxes(nodes, nodeBoxes, regions, null);
+
+  let sceneBottom = -Infinity;
+  for (const b of nodeBoxes) {
+    if (b) sceneBottom = Math.max(sceneBottom, b.y + b.height / 2);
+  }
+  for (const rb of regionBoxes) {
+    if (rb?.height) sceneBottom = Math.max(sceneBottom, rb.y + rb.height / 2);
+  }
+  let noteY = (Number.isFinite(sceneBottom) ? sceneBottom : cy) + 24;
+  for (const idx of detached) {
+    nodeBoxes[idx] = {
+      x: 0,
+      y: noteY + nodes[idx].visualH / 2,
+      width: nodes[idx].visualW,
+      height: nodes[idx].visualH,
+      topInset: 0,
+    };
+    noteY += nodes[idx].visualH + 12;
+  }
+
+  const {fromPorts, toPorts} = resolveAutoPorts(nodes, edges, nodeBoxes);
+  const edgeRoutes = edges.map((edge, eIdx) => {
+    const a = nodeBoxes[edge.from];
+    const b = nodeBoxes[edge.to];
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    const sa = slotOf[edge.from], sb = slotOf[edge.to];
+    const step = sa >= 0 && sb >= 0 ? (sb - sa + ringCount) % ringCount : -1;
+    const isRingEdge = sa >= 0 && sb >= 0 && (step === 1 || step === ringCount - 1);
+    let cx = mx, cy = my;
+    if (isRingEdge) {
+      const pa = slotPos[sa], pb = slotPos[sb];
+      if (pa.side === pb.side && pa.side !== 0) {
+        cx = mx + pa.side * 16;
+      } else if (pa.row === numRows - 1 && pb.row === numRows - 1) {
+        cy = my + 24;
+      } else if (pa.row <= 1 && pb.row <= 1) {
+        cy = my - 22;
+      }
+    }
+    return bezierRoute(a, b, cx, cy, nodes[edge.from], nodes[edge.to], fromPorts[eIdx], toPorts[eIdx]);
+  });
+
+  rerouteRegionEdges(nodes, edges, edgeRoutes, nodeBoxes, regionBoxes);
+  deflectBlockedEdges(nodes, edges, nodeBoxes, edgeRoutes, fromPorts, toPorts);
+  spreadHubEndpoints(nodes, edges, nodeBoxes, edgeRoutes, fromPorts, toPorts);
+
+  const activeVisualBoxes = nodeBoxes
+    .map((b, i) => (b ? getNodeGeometry(nodes[i], b).visual : null))
+    .filter(/** @returns {b is Box} */ b => Boolean(b));
+  const {headers, walls} = buildRegionObstacles(regionBoxes, regions);
+  resolveEdgeLabels(edges, edgeRoutes, [...activeVisualBoxes, ...headers], walls);
+
+  return normalizeBounds(nodeBoxes, regionBoxes, edgeRoutes, edges, 10);
 }
 
 /**
@@ -1328,6 +1628,10 @@ function arrangeCycle(nodes, edges, regions, available = 720) {
   /** @type {number[]} */
   const slotOf = new Array(n).fill(-1);
   order.forEach((nodeIdx, slot) => { slotOf[nodeIdx] = slot; });
+
+  if (available < 480 && ringCount >= 3) {
+    return arrangeCycleRacetrack(nodes, edges, regions, order, slotOf, tributaries, detached);
+  }
 
   const avgSpan = order.reduce((s, idx) => s + Math.max(nodes[idx].visualW, nodes[idx].visualH), 0) / Math.max(1, ringCount);
   const maxEdgeW = edges.reduce((m, e) => Math.max(m, e.width), 0);
@@ -1751,8 +2055,8 @@ export function arrange(nodes, edges, regions, direction, available = 720, autoW
   if (autoWrap && edges.length === 0 && regions.length === 0 && nodes.length > 1) {
     return arrangeGrid(nodes, available);
   }
-  const mobileCompactChain = available < 560 && nodes.length >= 5;
-  if (direction === 'LR' || autoWrap || mobileCompactChain) {
+  const mobileCompactChain = available >= 440 && available < 560 && nodes.length >= 5;
+  if (direction === 'LR' || autoWrap) {
     const folded = trySerpentineChain(nodes, edges, regions, available, mobileCompactChain);
     if (folded) return arrangeSpatial(folded, edges, regions, available);
   }

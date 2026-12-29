@@ -421,23 +421,27 @@ function segIntersectsBox(x1, y1, x2, y2, bx, by, bw, bh) {
  * Deterministically audit a `ScientificFigureSpec` for zero-collision geometry invariants
  * (node-node overlaps, label-node overlaps, label-label overlaps, and edge-node cut-throughs).
  */
-export function auditFigureGeometry(spec, parts, options = {}) {
+export function auditFigureGeometry(spec, parts, widthOrOptions = {}) {
+    const targetWidth = typeof widthOrOptions === 'number'
+        ? widthOrOptions
+        : (widthOrOptions.width ?? 880);
     const partMap = parts instanceof Map ? parts : createPartMap(parts);
     const direction = spec.direction ?? 'auto';
     const theme = spec.theme ?? 'textbook';
-    const data = scene(Array.isArray(spec.items) ? spec.items : [], partMap, { direction, theme });
+    const data = scene(Array.isArray(spec.items) ? spec.items : [], partMap, { direction, theme, width: targetWidth });
     if (!data.nodes.length) {
         return {
             ok: true, width: 0, height: 0, nodeCount: 0, edgeCount: 0,
             nodeOverlaps: [], labelNodeOverlaps: [], labelOverlaps: [], edgeNodeCuts: [],
         };
     }
-    const layout = position(data, direction, options.width ?? 880);
+    const layout = position(data, direction, targetWidth);
+    const activeNodes = layout.renderedNodes ?? data.nodes;
     const nodeOverlaps = [];
     const labelNodeOverlaps = [];
     const labelOverlaps = [];
     const edgeNodeCuts = [];
-    const visualBoxes = data.nodes.map((n, i) => {
+    const visualBoxes = activeNodes.map((n, i) => {
         const b = layout.nodes[i];
         const inset = b.topInset ?? 0;
         const top = b.y - b.height / 2 + inset;

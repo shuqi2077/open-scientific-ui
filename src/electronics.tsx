@@ -95,19 +95,12 @@ const LogicGate = defineFigurePart(
   'LogicGate',
   'Digital logic gate symbol (ports: in1, in2, out; or in, out for not).',
   z.object({label, kind: z.enum(['and', 'or', 'not', 'nand', 'nor', 'xor', 'xnor']).optional()}),
-  ({kind = 'and'}) => {
+  ({kind = 'and'}, ctx) => {
     const negated = kind === 'not' || kind === 'nand' || kind === 'nor' || kind === 'xnor';
     const isOr = kind === 'or' || kind === 'nor' || kind === 'xor' || kind === 'xnor';
     const isXor = kind === 'xor' || kind === 'xnor';
     const outX = negated ? 90 : 82;
-    const ports: Record<string, {x: number; y: number; side: 'left' | 'right'}> = kind === 'not'
-      ? {in: {x: 6, y: 34, side: 'left'}, out: {x: 106, y: 34, side: 'right'}}
-      : {
-          in1: {x: 6, y: 23, side: 'left'},
-          in2: {x: 6, y: 45, side: 'left'},
-          out: {x: 106, y: 34, side: 'right'},
-        };
-    return glyph(112, 68, <g stroke={ink} strokeWidth={2.3} strokeLinecap="round" strokeLinejoin="round" fill="none">
+    const art = <g stroke={ink} strokeWidth={2.3} strokeLinecap="round" strokeLinejoin="round" fill="none">
       {kind === 'not' ? <>
         <line x1={6} y1={34} x2={30} y2={34}/>
         <polygon points="30,14 78,34 30,54" fill="#eef4ff"/>
@@ -121,28 +114,71 @@ const LogicGate = defineFigurePart(
       </>}
       {negated && <circle cx={84} cy={34} r={5} fill="white"/>}
       <line x1={outX} y1={34} x2={106} y2={34}/>
-    </g>, ports);
+    </g>;
+    if (ctx.direction === 'TB' || ctx.direction === 'BT') {
+      const vPorts: Record<string, {x: number; y: number; side: 'top' | 'bottom'}> = kind === 'not'
+        ? {in: {x: 34, y: 6, side: 'top'}, out: {x: 34, y: 106, side: 'bottom'}}
+        : {
+            in1: {x: 23, y: 6, side: 'top'},
+            in2: {x: 45, y: 6, side: 'top'},
+            out: {x: 34, y: 106, side: 'bottom'},
+          };
+      return glyph(68, 112, <g transform="translate(68 0) rotate(90)">{art}</g>, vPorts);
+    }
+    const ports: Record<string, {x: number; y: number; side: 'left' | 'right'}> = kind === 'not'
+      ? {in: {x: 6, y: 34, side: 'left'}, out: {x: 106, y: 34, side: 'right'}}
+      : {
+          in1: {x: 6, y: 23, side: 'left'},
+          in2: {x: 6, y: 45, side: 'left'},
+          out: {x: 106, y: 34, side: 'right'},
+        };
+    return glyph(112, 68, art, ports);
   },
 );
 
-const OpAmp = symbol(
+const OpAmp = defineFigurePart(
   'OpAmp',
   'Operational amplifier symbol (ports: plus, minus, out).',
-  <g stroke={ink} strokeWidth={2.3} strokeLinecap="round" strokeLinejoin="round" fill="none">
-    <line x1={4} y1={24} x2={26} y2={24}/>
-    <line x1={4} y1={52} x2={26} y2={52}/>
-    <polygon points="26,10 86,38 26,66" fill="#eef4ff"/>
-    <line x1={86} y1={38} x2={108} y2={38}/>
-    <path d="M33 24h9M37.5 19.5v9" stroke={blue} strokeWidth={2}/>
-    <path d="M33 52h9" stroke={coral} strokeWidth={2}/>
-  </g>,
-  112, 76,
-  {
-    plus: {x: 4, y: 24, side: 'left'},
-    minus: {x: 4, y: 52, side: 'left'},
-    in1: {x: 4, y: 24, side: 'left'},
-    in2: {x: 4, y: 52, side: 'left'},
-    out: {x: 108, y: 38, side: 'right'},
+  named(),
+  (_val, ctx) => {
+    if (ctx.direction === 'TB' || ctx.direction === 'BT') {
+      return glyph(
+        76, 112,
+        <g stroke={ink} strokeWidth={2.3} strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <line x1={24} y1={4} x2={24} y2={26}/>
+          <line x1={52} y1={4} x2={52} y2={26}/>
+          <polygon points="10,26 38,86 66,26" fill="#eef4ff"/>
+          <line x1={38} y1={86} x2={38} y2={108}/>
+          <path d="M19.5 37.5h9M24 33v9" stroke={blue} strokeWidth={2}/>
+          <path d="M47.5 37.5h9" stroke={coral} strokeWidth={2}/>
+        </g>,
+        {
+          plus: {x: 24, y: 4, side: 'top'},
+          minus: {x: 52, y: 4, side: 'top'},
+          in1: {x: 24, y: 4, side: 'top'},
+          in2: {x: 52, y: 4, side: 'top'},
+          out: {x: 38, y: 108, side: 'bottom'},
+        },
+      );
+    }
+    return glyph(
+      112, 76,
+      <g stroke={ink} strokeWidth={2.3} strokeLinecap="round" strokeLinejoin="round" fill="none">
+        <line x1={4} y1={24} x2={26} y2={24}/>
+        <line x1={4} y1={52} x2={26} y2={52}/>
+        <polygon points="26,10 86,38 26,66" fill="#eef4ff"/>
+        <line x1={86} y1={38} x2={108} y2={38}/>
+        <path d="M33 24h9M37.5 19.5v9" stroke={blue} strokeWidth={2}/>
+        <path d="M33 52h9" stroke={coral} strokeWidth={2}/>
+      </g>,
+      {
+        plus: {x: 4, y: 24, side: 'left'},
+        minus: {x: 4, y: 52, side: 'left'},
+        in1: {x: 4, y: 24, side: 'left'},
+        in2: {x: 4, y: 52, side: 'left'},
+        out: {x: 108, y: 38, side: 'right'},
+      },
+    );
   },
 );
 
@@ -170,7 +206,7 @@ const Meter = defineFigurePart(
   'Meter',
   'Electrical meter or source (ports: in, out).',
   z.object({label, kind: z.enum(['ammeter', 'voltmeter', 'oscilloscope', 'ac_source', 'dc_source']).optional()}),
-  ({kind = 'ammeter'}) => {
+  ({kind = 'ammeter'}, ctx) => {
     if (kind === 'oscilloscope') {
       return glyph(104, 80, <g>
         <rect x={10} y={10} width={84} height={60} rx={8} fill="#eef4ff" stroke={ink} strokeWidth={2.2}/>
@@ -179,6 +215,20 @@ const Meter = defineFigurePart(
         <circle cx={81} cy={28} r={4.5} fill={gold}/>
         <circle cx={81} cy={46} r={4.5} fill={coral}/>
       </g>);
+    }
+    if (ctx.direction === 'TB' || ctx.direction === 'BT') {
+      return glyph(72, 108, <g>
+        <line x1={36} y1={0} x2={36} y2={30} stroke={ink} strokeWidth={2.4}/>
+        <line x1={36} y1={78} x2={36} y2={108} stroke={ink} strokeWidth={2.4}/>
+        <circle cx={36} cy={54} r={24} fill="#f6f9fe" stroke={ink} strokeWidth={2.3}/>
+        {kind === 'ammeter' && <text x={36} y={61} textAnchor="middle" fontSize={20} fontWeight={700} fill={blue}>A</text>}
+        {kind === 'voltmeter' && <text x={36} y={61} textAnchor="middle" fontSize={20} fontWeight={700} fill={violet}>V</text>}
+        {kind === 'ac_source' && <path d="M22 54q7-14 14 0t14 0" fill="none" stroke={teal} strokeWidth={2.6} strokeLinecap="round"/>}
+        {kind === 'dc_source' && <>
+          <path d="M30 43h12M36 37v12" stroke={coral} strokeWidth={2.4} strokeLinecap="round"/>
+          <path d="M30 66h12" stroke={blue} strokeWidth={2.4} strokeLinecap="round"/>
+        </>}
+      </g>, {in: {x: 36, y: 0, side: 'top'}, out: {x: 36, y: 108, side: 'bottom'}});
     }
     return glyph(108, 72, <g>
       <line x1={0} y1={36} x2={30} y2={36} stroke={ink} strokeWidth={2.4}/>

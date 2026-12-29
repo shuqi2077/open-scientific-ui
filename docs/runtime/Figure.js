@@ -39,7 +39,8 @@ export function RegionChrome({ x, y, w, h, color, shape, depth, dark = false }) 
         return _jsxs(_Fragment, { children: [_jsx("rect", { x: left, y: top, width: w, height: h, rx: rx, fill: color, fillOpacity: 0.075 * alphaBoost, stroke: color, strokeOpacity: 0.76, strokeWidth: 2.5 }), _jsx("rect", { x: left + 5, y: top + 5, width: Math.max(0, w - 10), height: Math.max(0, h - 10), rx: innerRx, fill: "none", stroke: color, strokeOpacity: 0.42, strokeWidth: 1.3 })] });
     }
     if (shape === 'nucleus' || shape === 'vesicle') {
-        const rx = Math.min(w / 2, h / 2, Math.max(38, Math.min(w, h) * (shape === 'nucleus' ? 0.42 : 0.46)));
+        const elongatedCap = Math.max(w, h) > Math.min(w, h) * 1.5 ? 76 : Infinity;
+        const rx = Math.min(elongatedCap, w / 2, h / 2, Math.max(38, Math.min(w, h) * (shape === 'nucleus' ? 0.42 : 0.46)));
         return _jsx("rect", { x: left, y: top, width: w, height: h, rx: rx, fill: color, fillOpacity: (shape === 'nucleus' ? 0.11 : 0.08) * alphaBoost, stroke: color, strokeOpacity: 0.72, strokeWidth: 1.8, strokeDasharray: shape === 'nucleus' ? '6 4' : '4 3' });
     }
     return _jsx("rect", { x: left, y: top, width: w, height: h, rx: depth > 0 ? 14 : 18, fill: color, fillOpacity: (depth > 0 ? 0.08 : 0.055) * alphaBoost, stroke: color, strokeOpacity: 0.46, strokeWidth: 1.5 });
@@ -99,16 +100,23 @@ function slugifyTitle(title) {
 export function Figure({ elements, parts, direction, title, theme = 'textbook', streaming = false }) {
     const ref = useRef(null);
     const inlineSvgRef = useRef(null);
-    const [width, setWidth] = useState(720);
+    const [width, setWidth] = useState(() => {
+        if (typeof window !== 'undefined' && window.innerWidth > 0) {
+            return Math.max(260, Math.min(880, window.innerWidth - 32));
+        }
+        return 720;
+    });
     const [expanded, setExpanded] = useState(false);
     const [zoom, setZoom] = useState(1);
     const [pan, setPan] = useState({ x: 0, y: 0 });
     const pointers = useRef(new Map());
     const gesture = useRef(null);
+    const lastTap = useRef({ time: 0, x: 0, y: 0 });
     const id = 'sci-' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
     const pal = themePalettes[theme] ?? themePalettes.textbook;
     const isDark = theme === 'dark';
     const isMono = theme === 'monochrome';
+    const isMobile = width < 480;
     useLayoutEffect(() => {
         const container = ref.current;
         if (!container)
@@ -134,9 +142,10 @@ export function Figure({ elements, parts, direction, title, theme = 'textbook', 
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
     }, [expanded]);
-    const data = useMemo(() => scene(elements, parts, { direction, theme, streaming }), [elements, parts, direction, theme, streaming]);
+    const data = useMemo(() => scene(elements, parts, { direction, theme, streaming, width: isMobile ? 360 : 880 }), [elements, parts, direction, theme, streaming, isMobile]);
     const layout = useMemo(() => data.nodes.length ? position(data, direction, width) : null, [data, direction, width]);
-    const { nodes, edges, regions, keys } = data;
+    const nodes = layout?.renderedNodes ?? data.nodes;
+    const { edges, regions, keys } = data;
     const usedTones = useMemo(() => [...new Set(edges.map(e => e.tone))], [edges]);
     const accessible = [
         title, ...regions.map(r => r.caption.lines.join('')), ...nodes.map(n => n.label),
@@ -258,13 +267,32 @@ export function Figure({ elements, parts, direction, title, theme = 'textbook', 
                         : isMono
                             ? `url(#${prefix}-mono-glyph)`
                             : undefined;
-                    return _jsxs("g", { children: [_jsx("g", { transform: `translate(${box.x - scaledW / 2} ${top})${artScale !== 1 ? ` scale(${artScale})` : ''}`, filter: glyphFilter, style: glyphCssVars, children: art.content }), _jsx(Caption, { x: box.x, y: top + scaledH + gap, block: caption, color: pal.ink })] }, key);
+                    return _jsxs("g", { children: [_jsx("g", { transform: `translate(${box.x - scaledW / 2} ${top})${artScale !== 1 ? ` scale(${artScale})` : ''}`, filter: glyphFilter, style: glyphCssVars, children: art.content }), _jsx(Caption, { x: box.x, y: top + scaledH + gap, block: caption, color: pal.ink, halo: pal.bg })] }, key);
                 })] });
     };
     const inlineSvgStyle = {
         display: 'block', margin: 'auto', width: '100%', maxWidth: layout?.width, height: 'auto', fontFamily: font,
     };
+    const toggleQuickZoom = () => {
+        if (zoom > 1.15 || Math.hypot(pan.x, pan.y) > 12) {
+            setZoom(1);
+            setPan({ x: 0, y: 0 });
+        }
+        else {
+            setZoom(2.2);
+            setPan({ x: 0, y: 0 });
+        }
+    };
     const onPointerDown = (e) => {
+        if (e.pointerType === 'touch') {
+            const now = Date.now();
+            if (pointers.current.size === 0 && now - lastTap.current.time < 280 && Math.hypot(e.clientX - lastTap.current.x, e.clientY - lastTap.current.y) < 26) {
+                lastTap.current = { time: 0, x: 0, y: 0 };
+                toggleQuickZoom();
+                return;
+            }
+            lastTap.current = { time: now, x: e.clientX, y: e.clientY };
+        }
         e.currentTarget.setPointerCapture(e.pointerId);
         pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
         const pts = [...pointers.current.values()];
@@ -291,7 +319,7 @@ export function Figure({ elements, parts, direction, title, theme = 'textbook', 
         else if (pts.length >= 2 && gesture.current.dist > 0) {
             const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
             const center = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
-            setZoom(clamp(gesture.current.zoom * (dist / gesture.current.dist), 0.5, 4));
+            setZoom(clamp(gesture.current.zoom * (dist / gesture.current.dist), 0.5, 6));
             setPan({
                 x: gesture.current.pan.x + (center.x - gesture.current.center.x),
                 y: gesture.current.pan.y + (center.y - gesture.current.center.y),
@@ -306,12 +334,15 @@ export function Figure({ elements, parts, direction, title, theme = 'textbook', 
     const onWheel = (e) => {
         e.preventDefault();
         const factor = e.deltaY < 0 ? 1.12 : 0.9;
-        setZoom(z => clamp(Number((z * factor).toFixed(3)), 0.5, 4));
+        setZoom(z => clamp(Number((z * factor).toFixed(3)), 0.5, 6));
     };
-    return _jsxs("figure", { style: sheetStyle, children: [_jsxs("div", { style: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, minHeight: 36, padding: title ? '10px 10px 2px 12px' : '6px 8px 0' }, children: [title
-                        ? _jsx("figcaption", { style: { fontSize: width < 480 ? 14.5 : 16, fontWeight: 650, lineHeight: 1.4, overflowWrap: 'anywhere', flex: 1, minWidth: 0 }, children: title })
-                        : _jsx("span", {}), layout && _jsx("button", { type: "button", onClick: openModal, "aria-label": "Expand figure", title: "Expand", style: { ...iconBtnStyle, width: 30, padding: 0, fontSize: 14, flexShrink: 0 }, children: "\u2922" })] }), _jsx("div", { ref: ref, onClick: layout && layout.width > width * 1.25 ? openModal : undefined, style: { width: '100%', overflow: 'hidden', cursor: layout && layout.width > width * 1.25 ? 'zoom-in' : undefined }, children: renderSvg('', inlineSvgStyle, true) }), keys.length > 0 && _jsx("div", { style: { display: 'flex', flexWrap: 'wrap', gap: '6px 16px', padding: '8px 12px 12px' }, children: keys.map(({ label, color }, i) => {
+    const canTapZoom = Boolean(layout && (layout.width > width * 1.15 || (isMobile && layout.height > 640)));
+    const modalBtnH = isMobile ? 34 : 30;
+    const modalIconBtn = { ...iconBtnStyle, height: modalBtnH, minWidth: modalBtnH };
+    return _jsxs("figure", { style: sheetStyle, children: [_jsx("style", { children: `.sci-fig-btn{-webkit-tap-highlight-color:transparent;transition:background 120ms,filter 100ms}.sci-fig-btn:active{filter:brightness(0.92)}` }), _jsxs("div", { style: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, minHeight: 36, padding: title ? '10px 10px 2px 12px' : '6px 8px 0' }, children: [title
+                        ? _jsx("figcaption", { style: { fontSize: isMobile ? 14.5 : 16, fontWeight: 650, lineHeight: 1.4, overflowWrap: 'anywhere', flex: 1, minWidth: 0 }, children: title })
+                        : _jsx("span", {}), layout && _jsx("button", { type: "button", className: "sci-fig-btn", onClick: openModal, "aria-label": "Expand figure", title: "Expand", style: { ...iconBtnStyle, width: isMobile ? 32 : 30, height: isMobile ? 32 : 30, padding: 0, fontSize: 14, flexShrink: 0 }, children: "\u2922" })] }), _jsx("div", { ref: ref, onClick: canTapZoom ? openModal : undefined, style: { width: '100%', overflow: 'hidden', cursor: canTapZoom ? 'zoom-in' : undefined, WebkitTapHighlightColor: 'transparent' }, children: renderSvg('', inlineSvgStyle, true) }), keys.length > 0 && _jsx("div", { style: { display: 'flex', flexWrap: 'wrap', gap: '6px 16px', padding: '8px 12px 12px' }, children: keys.map(({ label, color }, i) => {
                     const resolved = toneColors[color] ? resolveToneHex(color, theme) : color;
-                    return _jsxs("span", { style: { fontSize: width < 480 ? 12.5 : 13.5, overflowWrap: 'anywhere' }, children: [_jsx("span", { style: { display: 'inline-block', width: 10, height: 10, marginInlineEnd: 6, borderRadius: 5, backgroundColor: resolved } }), label] }, i);
-                }) }), expanded && layout && _jsxs("div", { role: "dialog", "aria-modal": "true", "aria-label": title || 'Scientific figure', onClick: () => setExpanded(false), style: { position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(15,23,42,0.82)', backdropFilter: 'blur(4px)', display: 'flex', flexDirection: 'column' }, children: [_jsxs("div", { onClick: e => e.stopPropagation(), style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 50, padding: '10px 14px', background: isDark ? 'rgba(15,23,42,0.96)' : 'rgba(255,255,255,0.96)', borderBottom: `1px solid ${pal.border}` }, children: [_jsx("span", { style: { fontSize: 14, fontWeight: 650, color: pal.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, children: title || '' }), _jsxs("div", { style: { display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }, children: [_jsx("button", { type: "button", "aria-label": "Download SVG", style: iconBtnStyle, onClick: onDownloadSvg, children: "SVG" }), _jsx("button", { type: "button", "aria-label": "Download PNG", style: iconBtnStyle, onClick: onDownloadPng, children: "PNG" }), _jsx("button", { type: "button", "aria-label": "Zoom out", style: { ...iconBtnStyle, width: 30, padding: 0, fontSize: 14 }, onClick: () => setZoom(z => clamp(Number((z - 0.25).toFixed(2)), 0.5, 4)), children: "\u2212" }), _jsxs("button", { type: "button", "aria-label": "Reset zoom", style: { ...iconBtnStyle, minWidth: 50, fontSize: 12 }, onClick: () => { setZoom(1); setPan({ x: 0, y: 0 }); }, children: [Math.round(zoom * 100), "%"] }), _jsx("button", { type: "button", "aria-label": "Zoom in", style: { ...iconBtnStyle, width: 30, padding: 0, fontSize: 14 }, onClick: () => setZoom(z => clamp(Number((z + 0.25).toFixed(2)), 0.5, 4)), children: "+" }), _jsx("button", { type: "button", "aria-label": "Close", style: { ...iconBtnStyle, width: 30, padding: 0, fontSize: 15 }, onClick: () => setExpanded(false), children: "\u00D7" })] })] }), _jsx("div", { onClick: e => e.stopPropagation(), onPointerDown: onPointerDown, onPointerMove: onPointerMove, onPointerUp: onPointerUp, onPointerCancel: onPointerUp, onWheel: onWheel, style: { flex: 1, overflow: 'hidden', touchAction: 'none', cursor: 'grab', display: 'flex', alignItems: 'center', justifyContent: 'center', background: pal.bg }, children: _jsx("div", { style: { transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center center', padding: 16 }, children: renderSvg('-modal', { display: 'block', maxWidth: '94vw', maxHeight: '84vh', width: layout.width, height: 'auto', fontFamily: font }) }) })] })] });
+                    return _jsxs("span", { style: { fontSize: isMobile ? 12.5 : 13.5, overflowWrap: 'anywhere' }, children: [_jsx("span", { style: { display: 'inline-block', width: 10, height: 10, marginInlineEnd: 6, borderRadius: 5, backgroundColor: resolved } }), label] }, i);
+                }) }), expanded && layout && _jsxs("div", { role: "dialog", "aria-modal": "true", "aria-label": title || 'Scientific figure', onClick: () => setExpanded(false), style: { position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(15,23,42,0.82)', backdropFilter: 'blur(4px)', display: 'flex', flexDirection: 'column' }, children: [_jsxs("div", { onClick: e => e.stopPropagation(), style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 52, padding: 'max(10px, env(safe-area-inset-top)) 14px 10px', background: isDark ? 'rgba(15,23,42,0.96)' : 'rgba(255,255,255,0.96)', borderBottom: `1px solid ${pal.border}` }, children: [_jsx("span", { style: { fontSize: 14, fontWeight: 650, color: pal.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }, children: title || '' }), _jsxs("div", { style: { display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }, children: [_jsx("button", { type: "button", className: "sci-fig-btn", "aria-label": "Download SVG", style: modalIconBtn, onClick: onDownloadSvg, children: "SVG" }), _jsx("button", { type: "button", className: "sci-fig-btn", "aria-label": "Download PNG", style: modalIconBtn, onClick: onDownloadPng, children: "PNG" }), _jsx("button", { type: "button", className: "sci-fig-btn", "aria-label": "Close", style: { ...modalIconBtn, width: modalBtnH, padding: 0, fontSize: 16 }, onClick: () => setExpanded(false), children: "\u00D7" })] })] }), _jsxs("div", { onClick: e => e.stopPropagation(), onDoubleClick: toggleQuickZoom, onPointerDown: onPointerDown, onPointerMove: onPointerMove, onPointerUp: onPointerUp, onPointerCancel: onPointerUp, onWheel: onWheel, style: { position: 'relative', flex: 1, overflow: 'hidden', touchAction: 'none', cursor: 'grab', display: 'flex', alignItems: 'center', justifyContent: 'center', background: pal.bg }, children: [_jsx("div", { style: { transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center center', padding: isMobile ? 10 : 16 }, children: renderSvg('-modal', { display: 'block', maxWidth: '94vw', maxHeight: '82vh', width: layout.width, height: 'auto', fontFamily: font }) }), _jsxs("div", { onPointerDown: e => e.stopPropagation(), onDoubleClick: e => e.stopPropagation(), style: { position: 'absolute', bottom: 'max(16px, env(safe-area-inset-bottom))', left: '50%', transform: 'translateX(-50%)', display: 'inline-flex', alignItems: 'center', gap: 4, padding: 4, borderRadius: 999, border: `1px solid ${pal.border}`, background: isDark ? 'rgba(15,23,42,0.92)' : 'rgba(255,255,255,0.92)', backdropFilter: 'blur(8px)', boxShadow: '0 6px 20px rgba(15,23,42,0.16)' }, children: [_jsx("button", { type: "button", className: "sci-fig-btn", "aria-label": "Zoom out", style: { ...modalIconBtn, width: modalBtnH, borderRadius: 999, border: 'none', padding: 0, fontSize: 15 }, onClick: () => setZoom(z => clamp(Number((z - 0.25).toFixed(2)), 0.5, 6)), children: "\u2212" }), _jsxs("button", { type: "button", className: "sci-fig-btn", "aria-label": "Reset zoom", style: { ...modalIconBtn, width: 58, borderRadius: 999, border: 'none', padding: 0, fontSize: 12, fontVariantNumeric: 'tabular-nums' }, onClick: () => { setZoom(1); setPan({ x: 0, y: 0 }); }, children: [Math.round(zoom * 100), "%"] }), _jsx("button", { type: "button", className: "sci-fig-btn", "aria-label": "Zoom in", style: { ...modalIconBtn, width: modalBtnH, borderRadius: 999, border: 'none', padding: 0, fontSize: 15 }, onClick: () => setZoom(z => clamp(Number((z + 0.25).toFixed(2)), 0.5, 6)), children: "+" })] })] })] })] });
 }

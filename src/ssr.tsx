@@ -104,17 +104,20 @@ export function renderFigureToSvgSync(
   const includeChrome = options.includeChrome ?? true;
   const resolvedBg = options.background !== undefined ? options.background : pal.bg;
 
-  const data = scene(Array.isArray(spec.items) ? spec.items : [], partMap, {direction, theme});
+  const targetWidth = options.width ?? 880;
+  const data = scene(Array.isArray(spec.items) ? spec.items : [], partMap, {direction, theme, width: targetWidth});
   if (!data.nodes.length) {
     return '<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 60" width="240" height="60"/>';
   }
-  const layout = position(data, direction, options.width ?? 880);
-  const {nodes, edges, regions, keys} = data;
+  const layout = position(data, direction, targetWidth);
+  const nodes = layout.renderedNodes ?? data.nodes;
+  const {edges, regions, keys} = data;
   const usedTones = [...new Set(edges.map(e => e.tone))] as ConnectorTone[];
   const prefix = 'sci-ssr';
 
   const titleText = includeChrome ? (spec.title ?? '').trim() : '';
-  const titleBlock = titleText ? typeset(titleText, Math.max(220, layout.width - 32), 16) : null;
+  const titleFontSize = targetWidth < 480 ? 14.5 : 16;
+  const titleBlock = titleText ? typeset(titleText, Math.max(200, layout.width - 28), titleFontSize) : null;
   const topPad = titleBlock && titleBlock.height > 0 ? titleBlock.height + 20 : 0;
   const resolvedLegend = includeChrome
     ? keys.map(k => ({
@@ -225,7 +228,7 @@ export function renderFigureToSvgSync(
           <g transform={`translate(${box.x - scaledW / 2} ${top})${artScale !== 1 ? ` scale(${artScale})` : ''}`} filter={glyphFilter}>
             {art.content}
           </g>
-          <Caption x={box.x} y={top + scaledH + gap} block={caption} color={pal.ink}/>
+          <Caption x={box.x} y={top + scaledH + gap} block={caption} color={pal.ink} halo={pal.bg}/>
         </g>;
       })}
     </g>
