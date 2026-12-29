@@ -168,14 +168,10 @@ export function renderFigureToSvgSync(
         <tspan key={idx} x={16} y={12 + idx * titleBlock.advance + titleBlock.size}>{ln}</tspan>)}
     </text>}
     <g transform={topPad > 0 ? `translate(0 ${topPad})` : undefined}>
-      {regions.map(({caption, tone, shape, depth}, i) => {
+      {regions.map(({tone, shape, depth}, i) => {
         const {x, y, width: w, height: h} = layout.regions[i];
         const color = resolveToneHex(tone, theme);
-        const captionOffsetY = shape === 'cell' ? 12 : shape === 'nucleus' ? 10 : 6;
-        return <g key={'r' + i}>
-          <RegionChrome x={x} y={y} w={w} h={h} color={color} shape={shape} depth={depth} dark={isDark}/>
-          <Caption x={x} y={y - h / 2 + captionOffsetY} block={caption} color={color}/>
-        </g>;
+        return <RegionChrome key={'rc' + i} x={x} y={y} w={w} h={h} color={color} shape={shape} depth={depth} dark={isDark}/>;
       })}
       {edges.map(({kind, tone}, i) => {
         const {points} = layout.edges[i];
@@ -194,6 +190,13 @@ export function renderFigureToSvgSync(
           strokeLinejoin="round" strokeDasharray={kind === 'dashed' ? '5 3.5' : undefined}
           markerStart={kind === 'both' ? `url(#${prefix}-arrow-${tone})` : undefined}
           markerEnd={kind === 'line' ? undefined : `url(#${prefix}-${kind === 'inhibit' ? 'stop' : 'arrow'}-${tone})`}/>;
+      })}
+      {regions.map(({caption, tone, shape}, i) => {
+        if (!caption.height) return null;
+        const {x, y, height: h} = layout.regions[i];
+        const color = resolveToneHex(tone, theme);
+        const captionOffsetY = shape === 'cell' ? 12 : shape === 'nucleus' ? 10 : 6;
+        return <Caption key={'rh' + i} x={x} y={y - h / 2 + captionOffsetY} block={caption} color={color} halo={pal.bg}/>;
       })}
       {edges.map(({caption, subCaption, tone, width: w, height: h}, i) => {
         if (!caption.height && !subCaption.height) return null;

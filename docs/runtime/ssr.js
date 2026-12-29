@@ -111,11 +111,10 @@ export function renderFigureToSvgSync(spec, parts, options = {}) {
     const tree = _jsxs("svg", { xmlns: "http://www.w3.org/2000/svg", role: "img", "aria-label": accessible, viewBox: `0 0 ${totalW} ${totalH}`, width: totalW, height: totalH, fontFamily: font, children: [resolvedBg && _jsx("rect", { x: 0, y: 0, width: totalW, height: totalH, fill: resolvedBg }), _jsx("title", { children: accessible }), _jsxs("defs", { children: [isDark && _jsxs("filter", { id: `${prefix}-dark-glyph`, colorInterpolationFilters: "sRGB", children: [_jsx("feColorMatrix", { type: "matrix", values: "-1 0 0 0 1  0 -1 0 0 1  0 0 -1 0 1  0 0 0 1 0" }), _jsx("feColorMatrix", { type: "hueRotate", values: "180" }), _jsx("feColorMatrix", { type: "matrix", values: "0.88 0 0 0 0.09  0 0.86 0 0 0.13  0 0 0.82 0 0.20  0 0 0 1 0" })] }), isMono && _jsx("filter", { id: `${prefix}-mono-glyph`, colorInterpolationFilters: "sRGB", children: _jsx("feColorMatrix", { type: "saturate", values: "0" }) }), usedTones.map(tone => {
                         const color = resolveToneHex(tone, theme);
                         return _jsxs("g", { children: [_jsx("marker", { id: `${prefix}-arrow-${tone}`, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, markerUnits: "userSpaceOnUse", orient: "auto-start-reverse", children: _jsx("path", { d: "M0 0L10 5 0 10 2 5Z", fill: color }) }), _jsx("marker", { id: `${prefix}-stop-${tone}`, viewBox: "0 0 10 14", refX: 8, refY: 7, markerWidth: 9, markerHeight: 13, markerUnits: "userSpaceOnUse", orient: "auto", children: _jsx("path", { d: "M8 0V14", stroke: color, strokeWidth: 2.4 }) }), _jsx("marker", { id: `${prefix}-harpoon-${tone}`, viewBox: "0 0 10 10", refX: 9, refY: 5.4, markerWidth: 8.5, markerHeight: 8.5, markerUnits: "userSpaceOnUse", orient: "auto", children: _jsx("path", { d: "M0 5.6H10L2.2 0.6L3.6 5.6Z", fill: color }) })] }, tone);
-                    })] }), titleBlock && titleBlock.lines.length > 0 && _jsx("text", { x: 16, y: 12, fill: pal.ink, fontSize: titleBlock.size, fontWeight: 700, children: titleBlock.lines.map((ln, idx) => _jsx("tspan", { x: 16, y: 12 + idx * titleBlock.advance + titleBlock.size, children: ln }, idx)) }), _jsxs("g", { transform: topPad > 0 ? `translate(0 ${topPad})` : undefined, children: [regions.map(({ caption, tone, shape, depth }, i) => {
+                    })] }), titleBlock && titleBlock.lines.length > 0 && _jsx("text", { x: 16, y: 12, fill: pal.ink, fontSize: titleBlock.size, fontWeight: 700, children: titleBlock.lines.map((ln, idx) => _jsx("tspan", { x: 16, y: 12 + idx * titleBlock.advance + titleBlock.size, children: ln }, idx)) }), _jsxs("g", { transform: topPad > 0 ? `translate(0 ${topPad})` : undefined, children: [regions.map(({ tone, shape, depth }, i) => {
                         const { x, y, width: w, height: h } = layout.regions[i];
                         const color = resolveToneHex(tone, theme);
-                        const captionOffsetY = shape === 'cell' ? 12 : shape === 'nucleus' ? 10 : 6;
-                        return _jsxs("g", { children: [_jsx(RegionChrome, { x: x, y: y, w: w, h: h, color: color, shape: shape, depth: depth, dark: isDark }), _jsx(Caption, { x: x, y: y - h / 2 + captionOffsetY, block: caption, color: color })] }, 'r' + i);
+                        return _jsx(RegionChrome, { x: x, y: y, w: w, h: h, color: color, shape: shape, depth: depth, dark: isDark }, 'rc' + i);
                     }), edges.map(({ kind, tone }, i) => {
                         const { points } = layout.edges[i];
                         const color = resolveToneHex(tone, theme);
@@ -125,6 +124,13 @@ export function renderFigureToSvgSync(spec, parts, options = {}) {
                             return _jsxs("g", { children: [_jsx("path", { d: route(upper), fill: "none", stroke: color, strokeWidth: 1.65, strokeLinejoin: "round", markerEnd: `url(#${prefix}-harpoon-${tone})` }), _jsx("path", { d: route(lower), fill: "none", stroke: color, strokeWidth: 1.65, strokeLinejoin: "round", markerEnd: `url(#${prefix}-harpoon-${tone})` })] }, 'e' + i);
                         }
                         return _jsx("path", { d: route(points), fill: "none", stroke: color, strokeWidth: theme === 'journal' ? 1.65 : 1.8, strokeLinejoin: "round", strokeDasharray: kind === 'dashed' ? '5 3.5' : undefined, markerStart: kind === 'both' ? `url(#${prefix}-arrow-${tone})` : undefined, markerEnd: kind === 'line' ? undefined : `url(#${prefix}-${kind === 'inhibit' ? 'stop' : 'arrow'}-${tone})` }, 'e' + i);
+                    }), regions.map(({ caption, tone, shape }, i) => {
+                        if (!caption.height)
+                            return null;
+                        const { x, y, height: h } = layout.regions[i];
+                        const color = resolveToneHex(tone, theme);
+                        const captionOffsetY = shape === 'cell' ? 12 : shape === 'nucleus' ? 10 : 6;
+                        return _jsx(Caption, { x: x, y: y - h / 2 + captionOffsetY, block: caption, color: color, halo: pal.bg }, 'rh' + i);
                     }), edges.map(({ caption, subCaption, tone, width: w, height: h }, i) => {
                         if (!caption.height && !subCaption.height)
                             return null;

@@ -10,11 +10,12 @@ import {position, scene} from './scene.js';
 import {font, type TextBlock} from './text.js';
 import {exportFigurePng, exportFigureSvg} from './export.js';
 
-export function Caption({block, x, y, color = ink}: {
-  block: TextBlock; x: number; y: number; color?: string;
+export function Caption({block, x, y, color = ink, halo}: {
+  block: TextBlock; x: number; y: number; color?: string; halo?: string;
 }) {
   if (!block.lines.length) return null;
-  return <text textAnchor="middle" fill={color} fontSize={block.size} fontWeight={600}>
+  return <text textAnchor="middle" fill={color} fontSize={block.size} fontWeight={600}
+    paintOrder={halo ? 'stroke' : undefined} stroke={halo} strokeWidth={halo ? 4 : undefined} strokeLinejoin={halo ? 'round' : undefined}>
     {block.richLines.map((spans, i) => {
       const baseY = y + i * block.advance + block.size;
       if (spans.length <= 1 && !spans[0]?.script) {
@@ -305,14 +306,10 @@ export function Figure({elements, parts, direction, title, theme = 'textbook', s
           </Fragment>;
         })}
       </defs>
-      {regions.map(({caption, tone, shape, depth}, i) => {
+      {regions.map(({tone, shape, depth}, i) => {
         const {x, y, width: w, height: h} = layout.regions[i];
         const color = resolveToneHex(tone, theme);
-        const captionOffsetY = shape === 'cell' ? 12 : shape === 'nucleus' ? 10 : 6;
-        return <g key={i}>
-          <RegionChrome x={x} y={y} w={w} h={h} color={color} shape={shape} depth={depth} dark={isDark}/>
-          <Caption x={x} y={y - h / 2 + captionOffsetY} block={caption} color={color}/>
-        </g>;
+        return <RegionChrome key={'rc-' + i} x={x} y={y} w={w} h={h} color={color} shape={shape} depth={depth} dark={isDark}/>;
       })}
       {edges.map(({kind, tone}, i) => {
         const {points} = layout.edges[i];
@@ -331,6 +328,13 @@ export function Figure({elements, parts, direction, title, theme = 'textbook', s
           strokeLinejoin="round" strokeDasharray={kind === 'dashed' ? '5 3.5' : undefined}
           markerStart={kind === 'both' ? `url(#${prefix}-arrow-${tone})` : undefined}
           markerEnd={kind === 'line' ? undefined : `url(#${prefix}-${kind === 'inhibit' ? 'stop' : 'arrow'}-${tone})`}/>;
+      })}
+      {regions.map(({caption, tone, shape}, i) => {
+        if (!caption.height) return null;
+        const {x, y, height: h} = layout.regions[i];
+        const color = resolveToneHex(tone, theme);
+        const captionOffsetY = shape === 'cell' ? 12 : shape === 'nucleus' ? 10 : 6;
+        return <Caption key={'rh-' + i} x={x} y={y - h / 2 + captionOffsetY} block={caption} color={color} halo={pal.bg}/>;
       })}
       {edges.map(({caption, subCaption, tone, width: w, height: h}, i) => {
         if (!caption.height && !subCaption.height) return null;

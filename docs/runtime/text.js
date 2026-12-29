@@ -179,7 +179,7 @@ export function normalizeSciText(raw) {
         .replace(/(^|[\sA-Za-z0-9)\]}⟩])->(?=[A-Za-z0-9(\[{\s|⟨]|$)/g, '$1→');
 }
 // Match cohesive tokens: whitespace, Dirac kets/bras, compact math sets, Latin/formula words (with internal apostrophes/carets/dashes), or other runs
-const WORD_TOKEN_RE = /\s+|\|[^|\s⟩]{1,6}⟩|⟨[^|\s⟨]{1,6}\||\{[0-9,\s.-]{1,10}\}|[\p{Script=Latin}\p{Number}_^'’′+\u2011\u2013-]+|[^\s\p{Script=Latin}\p{Number}]+/gu;
+const WORD_TOKEN_RE = /\s+|\|[^|\s⟩]{1,6}⟩|⟨[^|\s⟨]{1,6}\||\{[0-9,\s.-]{1,10}\}|[\p{Script=Latin}\p{Number}_^'’′+\u2011\u2013-]+|[^\s\p{Script=Latin}\p{Number}|⟨]+|[|⟨]/gu;
 function splitCompoundLatin(token) {
     // Split after internal hyphens, en-dashes, slashes, or middle dots before falling back to character split
     const parts = token.match(/[^-–‑/·]+[-–‑/·]?/gu);
