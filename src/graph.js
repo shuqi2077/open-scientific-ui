@@ -3,8 +3,10 @@ import {Graph, layout} from '@dagrejs/dagre';
 /** @typedef {{x:number, y:number}} Point */
 /** @typedef {{width:number, height:number}} Size */
 /** @typedef {Point & Size} Box */
-/** @typedef {Size & {visualW:number, visualH:number, topInset:number, regionId?:number, place?:{col:number, row:number}|null}} LayoutNode */
+/** @typedef {{dx:number, dy:number, side?:'left'|'right'|'top'|'bottom'}} ScaledPort */
+/** @typedef {Size & {visualW:number, visualH:number, scaledW?:number, scaledH?:number, padBox?:number, topInset:number, regionId?:number, place?:{col:number, row:number}|null, ports?:Record<string, ScaledPort>}} LayoutNode */
 /** @typedef {{members:number[], children:number[], parent:number, headerPad:number, minWidth:number, shape?:string}} LayoutRegion */
+/** @typedef {Size & {from:number, to:number, fromRegion?:number, toRegion?:number, fromPort?:string, toPort?:string}} LayoutEdge */
 
 const PAD = 10;
 const GRID_GAP_X = 24;
@@ -80,16 +82,17 @@ function arrangeGrid(nodes, available) {
 }
 
 /**
- * Find the exit point on a node's padded bounding box along the ray toward (tx, ty).
+ * Find the exit point on a centered bounding box along the ray toward (tx, ty).
  * @param {Box} box
  * @param {number} tx
  * @param {number} ty
+ * @param {number} [pad]
  * @returns {Point}
  */
-function boxExit(box, tx, ty) {
+function boxExit(box, tx, ty, pad = 4) {
   const dx = tx - box.x, dy = ty - box.y;
   if (dx === 0 && dy === 0) return {x: box.x, y: box.y};
-  const hw = box.width / 2 + 4, hh = box.height / 2 + 4;
+  const hw = box.width / 2 + pad, hh = box.height / 2 + pad;
   const sx = dx !== 0 ? hw / Math.abs(dx) : Infinity;
   const sy = dy !== 0 ? hh / Math.abs(dy) : Infinity;
   const t = Math.min(sx, sy);
@@ -97,16 +100,129 @@ function boxExit(box, tx, ty) {
 }
 
 /**
- * Sample a smooth 5-point quadratic Bezier polyline between box borders.
- * @param {Box} a
- * @param {Box} b
+ * Compute the visual bounding box of a node (excluding outer Dagre compartment header inset)
+ * and its inner glyph artwork bounding box (above the text caption).
+ * @param {LayoutNode | undefined} meta
+ * @param {Box & {topInset?:number}} box
+ */
+function getNodeGeometry(meta, box) {
+  if (!meta) return {visual: box, art: box};
+  const inset = box.topInset ?? meta.topInset ?? 0;
+  const top = box.y - box.height / 2 + inset;
+  const visual = {
+    x: box.x,
+    y: top + meta.visualH / 2,
+    width: meta.visualW || box.width,
+    height: meta.visualH || box.height,
+  };
+  const sw = meta.scaledW ?? 0;
+  const sh = meta.scaledH ?? 0;
+  if (sw <= 0 || sh <= 0) return {visual, art: visual};
+  const padBox = meta.padBox ?? 12;
+  const art = {
+    x: box.x,
+    y: top + padBox / 2 + sh / 2,
+    width: Math.max(sw, Math.min(visual.width - 4, sw + 8)),
+    height: sh,
+  };
+  return {visual, art};
+}
+
+/**
+ * Compute coaxial exit point from a node: honors explicit/auto ports first, aligns lateral
+ * and upward rays coaxially with the glyph artwork center, and exits below the caption for steep downward rays.
+ * @param {LayoutNode | undefined} meta
+ * @param {Box & {topInset?:number}} box
+ * @param {number} tx
+ * @param {number} ty
+ * @param {string} [portName]
+ * @returns {Point}
+ */
+function smartNodeExit(meta, box, tx, ty, portName) {
+  if (!meta) return boxExit(box, tx, ty);
+  const {visual, art} = getNodeGeometry(meta, box);
+  if (portName && meta.ports && meta.ports[portName]) {
+    const p = meta.ports[portName];
+    const stub = 4;
+    const ox = p.side === 'left' ? -stub : p.side === 'right' ? stub : 0;
+    const oy = p.side === 'top' ? -stub : p.side === 'bottom' ? stub : 0;
+    return {x: art.x + p.dx + ox, y: art.y + p.dy + oy};
+  }
+  const candidate = boxExit(art, tx, ty, 4);
+  const captionTop = art.y + art.height / 2;
+  // If exiting out the bottom of the artwork would cross the node's own bottom caption, exit from full visual box
+  if (visual.height > art.height + 16 && candidate.y > captionTop + 1 && Math.abs(candidate.x - visual.x) < visual.width * 0.48) {
+    return boxExit(visual, tx, ty, 4);
+  }
+  return candidate;
+}
+
+/**
+ * Automatically bind dual-wire components (CNOT, SWAP, 2-input LogicGate, OpAmp) to upper/lower
+ * ports when 2 unported edges connect on the same side.
+ * @param {LayoutNode[]} nodes
+ * @param {LayoutEdge[]} edges
+ * @param {(Box & {topInset?:number})[]} nodeBoxes
+ */
+function resolveAutoPorts(nodes, edges, nodeBoxes) {
+  /** @type {(string | undefined)[]} */
+  const fromPorts = edges.map(e => e.fromPort);
+  /** @type {(string | undefined)[]} */
+  const toPorts = edges.map(e => e.toPort);
+
+  for (let i = 0; i < nodes.length; i++) {
+    const ports = nodes[i]?.ports;
+    const box = nodeBoxes[i];
+    if (!ports || !box) continue;
+
+    if (ports.in1 && ports.in2) {
+      const incoming = [];
+      edges.forEach((e, idx) => {
+        if (e.to === i && (e.toRegion ?? -1) < 0 && !toPorts[idx] && nodeBoxes[e.from]) {
+          const src = nodeBoxes[e.from];
+          if (src.x <= box.x + box.width * 0.25) incoming.push(idx);
+        }
+      });
+      if (incoming.length === 2) {
+        incoming.sort((a, b) => nodeBoxes[edges[a].from].y - nodeBoxes[edges[b].from].y);
+        toPorts[incoming[0]] = 'in1';
+        toPorts[incoming[1]] = 'in2';
+      }
+    }
+
+    if (ports.out1 && ports.out2) {
+      const outgoing = [];
+      edges.forEach((e, idx) => {
+        if (e.from === i && (e.fromRegion ?? -1) < 0 && !fromPorts[idx] && nodeBoxes[e.to]) {
+          const dst = nodeBoxes[e.to];
+          if (dst.x >= box.x - box.width * 0.25) outgoing.push(idx);
+        }
+      });
+      if (outgoing.length === 2) {
+        outgoing.sort((a, b) => nodeBoxes[edges[a].to].y - nodeBoxes[edges[b].to].y);
+        fromPorts[outgoing[0]] = 'out1';
+        fromPorts[outgoing[1]] = 'out2';
+      }
+    }
+  }
+  return {fromPorts, toPorts};
+}
+
+/**
+ * Sample a smooth 5-point quadratic Bezier polyline between node/box borders.
+ * @param {Box & {topInset?:number}} a
+ * @param {Box & {topInset?:number}} b
  * @param {number} cx
  * @param {number} cy
+ * @param {LayoutNode} [metaA]
+ * @param {LayoutNode} [metaB]
+ * @param {string} [fromPort]
+ * @param {string} [toPort]
  * @returns {Point & {points: Point[]}}
  */
-function bezierRoute(a, b, cx, cy) {
-  const p0 = boxExit(a, cx, cy);
-  const p2 = boxExit(b, cx, cy);
+function bezierRoute(a, b, cx, cy, metaA, metaB, fromPort, toPort) {
+  const p0 = metaA ? smartNodeExit(metaA, a, cx, cy, fromPort) : boxExit(a, cx, cy);
+  const p2 = metaB ? smartNodeExit(metaB, b, cx, cy, toPort) : boxExit(b, cx, cy);
   /** @type {Point[]} */
   const points = [0, 0.25, 0.5, 0.75, 1].map(t => {
     const u = 1 - t;
@@ -116,6 +232,211 @@ function bezierRoute(a, b, cx, cy) {
     };
   });
   return {x: points[2].x, y: points[2].y, points};
+}
+
+/**
+ * Spread high-degree fan-in or fan-out edge attachment points evenly along shared node borders
+ * so converging arrows (e.g. 5+ pathways entering one hub) never pile up or cross at the arrowhead.
+ * @param {LayoutNode[]} nodes
+ * @param {LayoutEdge[]} edges
+ * @param {(Box & {topInset?:number})[]} nodeBoxes
+ * @param {(Point & {points: Point[]})[]} edgeRoutes
+ * @param {(string | undefined)[]} fromPorts
+ * @param {(string | undefined)[]} toPorts
+ */
+function spreadHubEndpoints(nodes, edges, nodeBoxes, edgeRoutes, fromPorts, toPorts) {
+  /** @param {Box} targetBox @param {Point} pt @returns {'left'|'right'|'top'|'bottom'} */
+  const classifySide = (targetBox, pt) => {
+    const dx = (pt.x - targetBox.x) / Math.max(1, targetBox.width / 2);
+    const dy = (pt.y - targetBox.y) / Math.max(1, targetBox.height / 2);
+    if (Math.abs(dx) >= Math.abs(dy)) return dx <= 0 ? 'left' : 'right';
+    return dy <= 0 ? 'top' : 'bottom';
+  };
+
+  for (let nIdx = 0; nIdx < nodes.length; nIdx++) {
+    const box = nodeBoxes[nIdx];
+    if (!box) continue;
+    const {visual, art} = getNodeGeometry(nodes[nIdx], box);
+    /** @type {Record<'left'|'right'|'top'|'bottom', {eIdx:number, isEnd:boolean, refCoord:number}[]>} */
+    const buckets = {left: [], right: [], top: [], bottom: []};
+
+    edges.forEach((e, eIdx) => {
+      const r = edgeRoutes[eIdx];
+      if (!r?.points || r.points.length < 2) return;
+      if (e.to === nIdx && (e.toRegion ?? -1) < 0 && !toPorts[eIdx]) {
+        const endPt = r.points[r.points.length - 1];
+        const prevPt = r.points[Math.max(0, r.points.length - 2)];
+        const side = classifySide(visual, endPt);
+        buckets[side].push({
+          eIdx,
+          isEnd: true,
+          refCoord: side === 'left' || side === 'right' ? prevPt.y : prevPt.x,
+        });
+      }
+      if (e.from === nIdx && (e.fromRegion ?? -1) < 0 && !fromPorts[eIdx]) {
+        const startPt = r.points[0];
+        const nextPt = r.points[Math.min(r.points.length - 1, 1)];
+        const side = classifySide(visual, startPt);
+        buckets[side].push({
+          eIdx,
+          isEnd: false,
+          refCoord: side === 'left' || side === 'right' ? nextPt.y : nextPt.x,
+        });
+      }
+    });
+
+    for (const side of /** @type {const} */ (['left', 'right', 'top', 'bottom'])) {
+      const list = buckets[side];
+      if (list.length < 3) continue;
+      list.sort((a, b) => a.refCoord - b.refCoord);
+      const anchorBox = (side === 'left' || side === 'right') && art.height >= 28 ? art : visual;
+      const span = (side === 'left' || side === 'right' ? anchorBox.height : anchorBox.width) * 0.72;
+      const center = side === 'left' || side === 'right' ? anchorBox.y : anchorBox.x;
+      const fixed =
+        side === 'left' ? anchorBox.x - anchorBox.width / 2 - 4
+          : side === 'right' ? anchorBox.x + anchorBox.width / 2 + 4
+            : side === 'top' ? visual.y - visual.height / 2 - 4
+              : visual.y + visual.height / 2 + 4;
+
+      list.forEach((item, rank) => {
+        const offset = ((rank / (list.length - 1)) - 0.5) * span;
+        const pts = edgeRoutes[item.eIdx].points;
+        const newPt = side === 'left' || side === 'right'
+          ? {x: fixed, y: center + offset}
+          : {x: center + offset, y: fixed};
+        if (item.isEnd) {
+          pts[pts.length - 1] = newPt;
+        } else {
+          pts[0] = newPt;
+        }
+      });
+    }
+  }
+}
+
+/**
+ * Liang-Barsky segment vs padded centered rectangle intersection check.
+ * @param {Point} p1
+ * @param {Point} p2
+ * @param {Box} box
+ * @param {number} pad
+ */
+function segmentHitsBox(p1, p2, box, pad = 6) {
+  const left = box.x - box.width / 2 - pad;
+  const right = box.x + box.width / 2 + pad;
+  const top = box.y - box.height / 2 - pad;
+  const bottom = box.y + box.height / 2 + pad;
+  let t0 = 0, t1 = 1;
+  const dx = p2.x - p1.x, dy = p2.y - p1.y;
+  const checks = [[-dx, p1.x - left], [dx, right - p1.x], [-dy, p1.y - top], [dy, bottom - p1.y]];
+  for (let i = 0; i < 4; i++) {
+    const p = checks[i][0], q = checks[i][1];
+    if (p === 0) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+      else { if (r < t0) return false; if (r < t1) t1 = r; }
+    }
+  }
+  return t0 <= t1;
+}
+
+/**
+ * Count how many non-incident visual node boxes a polyline cuts through.
+ * @param {Point[]} pts
+ * @param {Box[]} visualBoxes
+ * @param {number} fromIdx
+ * @param {number} toIdx
+ * @param {number} [pad]
+ */
+function countPolylineHits(pts, visualBoxes, fromIdx, toIdx, pad = 5) {
+  let hits = 0;
+  for (let n = 0; n < visualBoxes.length; n++) {
+    if (n === fromIdx || n === toIdx || !visualBoxes[n]) continue;
+    const vb = visualBoxes[n];
+    for (let s = 0; s < pts.length - 1; s++) {
+      if (segmentHitsBox(pts[s], pts[s + 1], vb, pad)) {
+        hits++;
+        break;
+      }
+    }
+  }
+  return hits;
+}
+
+/**
+ * Deflect any Bezier or Dagre spline edge that cuts across an intermediate node's visual box
+ * (such as cross-compartment diagonal edges in Dagre TB/LR) by bowing cleanly around the obstacle.
+ * @param {LayoutNode[]} nodes
+ * @param {LayoutEdge[]} edges
+ * @param {(Box & {topInset?:number})[]} nodeBoxes
+ * @param {(Point & {points: Point[]})[]} edgeRoutes
+ * @param {(string | undefined)[]} fromPorts
+ * @param {(string | undefined)[]} toPorts
+ */
+function deflectBlockedEdges(nodes, edges, nodeBoxes, edgeRoutes, fromPorts, toPorts) {
+  const visualBoxes = nodeBoxes.map((b, i) => (b ? getNodeGeometry(nodes[i], b).visual : null));
+
+  edges.forEach((edge, eIdx) => {
+    if (edge.from === edge.to) return;
+    if ((edge.fromRegion ?? -1) >= 0 || (edge.toRegion ?? -1) >= 0) return;
+    const route = edgeRoutes[eIdx];
+    const a = nodeBoxes[edge.from], b = nodeBoxes[edge.to];
+    if (!route?.points?.length || !a || !b) return;
+
+    const initialHits = countPolylineHits(route.points, /** @type {Box[]} */ (visualBoxes), edge.from, edge.to, 4);
+    if (initialHits === 0) return;
+
+    const va = visualBoxes[edge.from], vb = visualBoxes[edge.to];
+    if (!va || !vb) return;
+    const mx = (va.x + vb.x) / 2, my = (va.y + vb.y) / 2;
+    const dx = vb.x - va.x, dy = vb.y - va.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len, ny = dx / len;
+
+    let bestRoute = route;
+    let bestScore = initialHits * 100000;
+
+    const offsets = [54, -54, 84, -84, 118, -118, 156, -156, 198, -198, 245, -245];
+    for (const off of offsets) {
+      const cx = mx + nx * off;
+      const cy = my + ny * off;
+      const cand = bezierRoute(a, b, cx, cy, nodes[edge.from], nodes[edge.to], fromPorts[eIdx], toPorts[eIdx]);
+      const hits = countPolylineHits(cand.points, /** @type {Box[]} */ (visualBoxes), edge.from, edge.to, 5);
+      const score = hits * 100000 + Math.abs(off);
+      if (score < bestScore) {
+        bestScore = score;
+        bestRoute = cand;
+        if (hits === 0) break;
+      }
+    }
+
+    // Fallback 2-bend orthogonal-ish corridor around wide blockers if single quadratic Bezier still grazes
+    if (bestScore >= 100000) {
+      for (const side of [-1, 1]) {
+        const flankX = side < 0
+          ? Math.min(va.x - va.width / 2, vb.x - vb.width / 2) - 44
+          : Math.max(va.x + va.width / 2, vb.x + vb.width / 2) + 44;
+        const p0 = smartNodeExit(nodes[edge.from], a, flankX, va.y, fromPorts[eIdx]);
+        const p3 = smartNodeExit(nodes[edge.to], b, flankX, vb.y, toPorts[eIdx]);
+        const pts = [
+          p0,
+          {x: flankX, y: p0.y + (p3.y - p0.y) * 0.2},
+          {x: flankX, y: p0.y + (p3.y - p0.y) * 0.8},
+          p3,
+        ];
+        const hits = countPolylineHits(pts, /** @type {Box[]} */ (visualBoxes), edge.from, edge.to, 4);
+        const score = hits * 100000 + Math.abs(flankX - mx) * 1.2;
+        if (score < bestScore) {
+          bestScore = score;
+          bestRoute = {x: flankX, y: (p0.y + p3.y) / 2, points: pts};
+        }
+      }
+    }
+
+    edgeRoutes[eIdx] = bestRoute;
+  });
 }
 
 /**
@@ -134,6 +455,7 @@ function computeRegionBoxes(nodes, nodeBoxes, regions, g) {
     let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
     for (const n of region.members) {
       const box = nodeBoxes[n];
+      if (!box) continue;
       const meta = nodes[n];
       const inset = box.topInset ?? meta.topInset;
       const nTop = box.y - box.height / 2 + inset;
@@ -180,29 +502,66 @@ function computeRegionBoxes(nodes, nodeBoxes, regions, g) {
 }
 
 /**
+ * Extract header title boxes and thin border-wall obstacle strips from compartment boxes
+ * so edge labels avoid covering compartment titles or sitting across cell membranes.
+ * @param {Box[]} regionBoxes
+ * @param {LayoutRegion[]} regions
+ */
+function buildRegionObstacles(regionBoxes, regions) {
+  /** @type {Box[]} */
+  const headers = [];
+  /** @type {Box[]} */
+  const walls = [];
+  regionBoxes.forEach((rb, i) => {
+    const r = regions[i];
+    if (!rb || !rb.width || !rb.height) return;
+    if (r?.headerPad && r.headerPad > 12) {
+      const h = Math.max(18, r.headerPad - 6);
+      headers.push({
+        x: rb.x,
+        y: rb.y - rb.height / 2 + h / 2 + 4,
+        width: Math.max(80, Math.min(rb.width - 12, r.minWidth || rb.width * 0.75)),
+        height: h,
+      });
+    }
+    const wallT = r?.shape === 'cell' ? 12 : 8;
+    walls.push(
+      {x: rb.x - rb.width / 2, y: rb.y, width: wallT, height: rb.height},
+      {x: rb.x + rb.width / 2, y: rb.y, width: wallT, height: rb.height},
+      {x: rb.x, y: rb.y - rb.height / 2, width: rb.width, height: wallT},
+      {x: rb.x, y: rb.y + rb.height / 2, width: rb.width, height: wallT},
+    );
+  });
+  return {headers, walls};
+}
+
+/**
  * Normalize coordinates so all nodes, regions, edge curves, and edge labels fit inside positive viewBox.
  * @param {(Box & {topInset?:number})[]} nodeBoxes
  * @param {Box[]} regionBoxes
  * @param {(Point & {points: Point[]})[]} edgeRoutes
- * @param {(Size & {from:number, to:number})[]} edges
+ * @param {LayoutEdge[]} edges
  * @param {number} pad
  * @returns {Size & {nodes: (Box & {topInset?:number})[], regions: Box[], edges: (Point & {points: Point[]})[]}}
  */
 function normalizeBounds(nodeBoxes, regionBoxes, edgeRoutes, edges, pad = MARGIN) {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const b of nodeBoxes) {
+    if (!b) continue;
     minX = Math.min(minX, b.x - b.width / 2);
     maxX = Math.max(maxX, b.x + b.width / 2);
     minY = Math.min(minY, b.y - b.height / 2);
     maxY = Math.max(maxY, b.y + b.height / 2);
   }
   for (const b of regionBoxes) {
+    if (!b || !b.width) continue;
     minX = Math.min(minX, b.x - b.width / 2);
     maxX = Math.max(maxX, b.x + b.width / 2);
     minY = Math.min(minY, b.y - b.height / 2);
     maxY = Math.max(maxY, b.y + b.height / 2);
   }
   edgeRoutes.forEach((e, i) => {
+    if (!e) return;
     const ew = (edges[i]?.width ?? 0) / 2, eh = (edges[i]?.height ?? 0) / 2;
     if (e.x != null && e.y != null) {
       minX = Math.min(minX, e.x - ew);
@@ -220,9 +579,10 @@ function normalizeBounds(nodeBoxes, regionBoxes, edgeRoutes, edges, pad = MARGIN
   if (!Number.isFinite(minX)) return {width: 0, height: 0, nodes: nodeBoxes, regions: regionBoxes, edges: edgeRoutes};
   const dx = pad - minX;
   const dy = pad - minY;
-  for (const b of nodeBoxes) { b.x += dx; b.y += dy; }
-  for (const b of regionBoxes) { b.x += dx; b.y += dy; }
+  for (const b of nodeBoxes) { if (b) { b.x += dx; b.y += dy; } }
+  for (const b of regionBoxes) { if (b) { b.x += dx; b.y += dy; } }
   for (const e of edgeRoutes) {
+    if (!e) continue;
     if (e.x != null) e.x += dx;
     if (e.y != null) e.y += dy;
     for (const p of e.points) { p.x += dx; p.y += dy; }
@@ -235,8 +595,6 @@ function normalizeBounds(nodeBoxes, regionBoxes, edgeRoutes, edges, pad = MARGIN
     edges: edgeRoutes,
   };
 }
-
-/** @typedef {Size & {from:number, to:number, fromRegion?:number, toRegion?:number}} LayoutEdge */
 
 /**
  * Sample a point and unit normal at arc-length fraction t in [0, 1] along a polyline.
@@ -287,16 +645,17 @@ function boxOverlapArea(a, b, pad = 4) {
 }
 
 /**
- * Resolve edge-label collisions against node boxes and other edge labels by sliding
- * colliding labels cleanly along their own curves or perpendicular to their segments.
+ * Resolve edge-label collisions against node boxes, compartment headers/membranes, and other edge labels
+ * by sliding colliding labels along their curves or perpendicular to their segments.
  * @param {LayoutEdge[]} edges
  * @param {(Point & {points: Point[]})[]} edgeRoutes
- * @param {Box[]} nodeBoxes
+ * @param {Box[]} hardBoxes
+ * @param {Box[]} [wallBoxes]
  */
-function resolveEdgeLabels(edges, edgeRoutes, nodeBoxes) {
+function resolveEdgeLabels(edges, edgeRoutes, hardBoxes, wallBoxes = []) {
   /** @type {Box[]} */
   const placedLabels = [];
-  const tCandidates = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.20, 0.80];
+  const tCandidates = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.20, 0.80, 0.14, 0.86];
   const perpCandidates = [0, -16, 16, -28, 28];
 
   for (let i = 0; i < edges.length; i++) {
@@ -305,15 +664,17 @@ function resolveEdgeLabels(edges, edgeRoutes, nodeBoxes) {
     const route = edgeRoutes[i];
     if (!route?.points?.length) continue;
 
-    // Evaluate current default position first so already-clean labels never move unnecessarily
     const scoreBox = (cx, cy, dev) => {
       const cand = {x: cx, y: cy, width: w, height: h};
       let cost = dev;
-      for (const nb of nodeBoxes) {
+      for (const nb of hardBoxes) {
         cost += boxOverlapArea(cand, nb, 4) * 120;
       }
       for (const lb of placedLabels) {
-        cost += boxOverlapArea(cand, lb, 5) * 100;
+        cost += boxOverlapArea(cand, lb, 5) * 105;
+      }
+      for (const wb of wallBoxes) {
+        cost += boxOverlapArea(cand, wb, 2) * 26;
       }
       return cost;
     };
@@ -326,7 +687,7 @@ function resolveEdgeLabels(edges, edgeRoutes, nodeBoxes) {
           const s = samplePolyline(route.points, t);
           const cx = s.x + s.nx * perp;
           const cy = s.y + s.ny * perp;
-          const dev = Math.abs(t - 0.5) * 32 + Math.abs(perp) * 1.4;
+          const dev = Math.abs(t - 0.5) * 30 + Math.abs(perp) * 1.4;
           const cost = scoreBox(cx, cy, dev);
           if (cost < bestCost) {
             bestCost = cost;
@@ -345,12 +706,13 @@ function resolveEdgeLabels(edges, edgeRoutes, nodeBoxes) {
 /**
  * Re-route edges whose source or target is a Compartment so the arrow connects
  * cleanly to the outer border of the compartment box rather than an inner child.
+ * @param {LayoutNode[]} nodes
  * @param {LayoutEdge[]} edges
  * @param {(Point & {points: Point[]})[]} edgeRoutes
- * @param {Box[]} nodeBoxes
+ * @param {(Box & {topInset?:number})[]} nodeBoxes
  * @param {Box[]} regionBoxes
  */
-function rerouteRegionEdges(edges, edgeRoutes, nodeBoxes, regionBoxes) {
+function rerouteRegionEdges(nodes, edges, edgeRoutes, nodeBoxes, regionBoxes) {
   edges.forEach((edge, i) => {
     const fr = edge.fromRegion ?? -1;
     const tr = edge.toRegion ?? -1;
@@ -359,13 +721,18 @@ function rerouteRegionEdges(edges, edgeRoutes, nodeBoxes, regionBoxes) {
     const b = tr >= 0 && regionBoxes[tr] ? regionBoxes[tr] : nodeBoxes[edge.to];
     if (!a || !b) return;
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-    edgeRoutes[i] = bezierRoute(a, b, mx, my);
+    edgeRoutes[i] = bezierRoute(
+      a, b, mx, my,
+      fr >= 0 ? undefined : nodes[edge.from],
+      tr >= 0 ? undefined : nodes[edge.to],
+      fr >= 0 ? undefined : edge.fromPort,
+      tr >= 0 ? undefined : edge.toPort,
+    );
   });
 }
 
 /**
- * Coarse 2D spatial grid layout driven by Place(target, col, row) directives.
- * Guarantees zero node/label collisions while supporting organic nested compartments and curved arrows.
+ * Coarse 2D spatial grid layout driven by Place(target, col, row) or inline col/row props.
  * @param {LayoutNode[]} nodes
  * @param {LayoutEdge[]} edges
  * @param {LayoutRegion[]} regions
@@ -400,7 +767,6 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
       maxRow = Math.max(maxRow, coords[i].row);
     }
   }
-  // Assign any remaining unplaced connected/grouped node cleanly below existing rows
   let extraCol = 0;
   let extraRow = maxRow + 1;
   for (let i = 0; i < n; i++) {
@@ -411,7 +777,6 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
     }
   }
 
-  // Ensure non-member nodes never sit inside a compartment's grid bounding box (e.g. extracellular virion placed beside a bottom cytoplasmic node)
   /** @type {Set<number>[]} */
   const regionNodeSets = new Array(regions.length);
   for (let i = regions.length - 1; i >= 0; i--) {
@@ -463,8 +828,6 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
     if (!moved) break;
   }
 
-  // On narrow/mobile screens (< 560px), fold 3+ column Place grids into <=2 column vertical bands
-  // while keeping 2-column compartments intact inside a single band.
   if (compact) {
     let rawCols = 0;
     for (let i = 0; i < n; i++) {
@@ -516,7 +879,6 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
     }
   }
 
-  // Group nodes by (col, row) cell so duplicate placements stack cleanly without overlapping
   /** @type {Map<string, number[]>} */
   const cells = new Map();
   let numCols = 0, numRows = 0;
@@ -541,7 +903,6 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
     rowH[r] = Math.max(rowH[r], cellH);
   }
 
-  // Compute each region's grid span and cumulative nested chrome protrusion (headers, side walls, bottom padding)
   const regSpan = regions.map((_, i) => {
     let minC = Infinity, maxC = -Infinity, minR = Infinity, maxR = -Infinity;
     for (const m of regionNodeSets[i]) {
@@ -577,11 +938,9 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
     regRightPad[i] = padX + childRight;
   }
 
-  // Reserve clean gaps between columns & rows (tighter baseline on mobile viewports)
   const colGap = new Array(Math.max(0, numCols - 1)).fill(compact ? 40 : 56);
   const rowGap = new Array(Math.max(0, numRows - 1)).fill(compact ? 36 : 46);
 
-  // Detect multi-column edges that would cross occupied intermediate cells and assign them to inter-row corridors
   /** @type {Map<number, {gapRow: number, enterGap: number, exitGap: number, dir: number}>} */
   const corridorBypass = new Map();
   /** @type {number[][]} */
@@ -591,7 +950,7 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
   if (numRows >= 2) {
     edges.forEach((e, eIdx) => {
       const a = coords[e.from], b = coords[e.to];
-      if (Math.abs(a.col - b.col) <= 1) return;
+      if (!a || !b || Math.abs(a.col - b.col) <= 1) return;
       const minC = Math.min(a.col, b.col), maxC = Math.max(a.col, b.col);
       const minR = Math.min(a.row, b.row), maxR = Math.max(a.row, b.row);
       let blocked = false;
@@ -625,7 +984,6 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
     });
   }
 
-  // Detect multi-row edges (|rowA - rowB| > 1) that would cross occupied intermediate rows and route via vertical channels
   /** @type {Map<number, {channel: 'left'|'right'|'gap', gapCol: number, dirY: number, turnGapRow: number}>} */
   const verticalBypass = new Map();
   /** @type {Map<string, number[]>} */
@@ -666,6 +1024,7 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
 
   for (const e of edges) {
     const a = coords[e.from], b = coords[e.to];
+    if (!a || !b) continue;
     if (Math.abs(a.col - b.col) === 1) {
       const gIdx = Math.min(a.col, b.col);
       const maxColCap = compact ? 136 : 168;
@@ -676,7 +1035,6 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
       rowGap[gIdx] = Math.max(rowGap[gIdx], Math.min(compact ? 98 : 116, (e.height || 0) + (compact ? 34 : 42)));
     }
   }
-  // Account for nested compartment walls & headers crossing column or row boundaries
   for (let c = 0; c < numCols - 1; c++) {
     let leftOut = 0, rightIn = 0;
     for (let i = 0; i < regions.length; i++) {
@@ -700,7 +1058,7 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
       let crossLabelH = 0;
       for (const e of edges) {
         const a = coords[e.from], b = coords[e.to];
-        if (a.col === b.col && Math.min(a.row, b.row) === r && Math.max(a.row, b.row) === r + 1) {
+        if (a && b && a.col === b.col && Math.min(a.row, b.row) === r && Math.max(a.row, b.row) === r + 1) {
           crossLabelH = Math.max(crossLabelH, e.height || 0);
         }
       }
@@ -713,7 +1071,6 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
     }
   }
 
-  // Compute column centers & row centers
   const colCenter = new Array(numCols).fill(0);
   let cx = 0;
   for (let c = 0; c < numCols; c++) {
@@ -741,14 +1098,16 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
     }
   }
 
+  const {fromPorts, toPorts} = resolveAutoPorts(nodes, edges, nodeBoxes);
   const gutterUsed = new Array(Math.max(0, numCols - 1)).fill(0);
+
   const edgeRoutes = edges.map((edge, eIdx) => {
     const a = nodeBoxes[edge.from];
     const b = nodeBoxes[edge.to];
     const ca = coords[edge.from], cb = coords[edge.to];
     const bypass = corridorBypass.get(eIdx);
     if (bypass) {
-      const {gapRow, enterGap, exitGap, dir} = bypass;
+      const {gapRow, enterGap, exitGap} = bypass;
       const lanes = corridorLanes[gapRow];
       const laneIdx = lanes.indexOf(eIdx);
       const topY = rowCenter[gapRow] + rowH[gapRow] / 2;
@@ -762,20 +1121,21 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
       const xEnter = enterMid + enterShift;
       const xExit = exitMid + exitShift;
 
-      const sourceY = a.y + Math.max(-a.height * 0.22, Math.min(a.height * 0.22, (laneY - a.y) * 0.25));
-      const targetY = b.y + Math.max(-b.height * 0.30, Math.min(b.height * 0.30, (laneY - b.y) * 0.35));
-      const p0 = boxExit(a, xEnter, sourceY);
-      const pEnd = boxExit(b, xExit, targetY);
+      const artA = getNodeGeometry(nodes[edge.from], a).art;
+      const artB = getNodeGeometry(nodes[edge.to], b).art;
+      const sourceY = artA.y + Math.max(-artA.height * 0.25, Math.min(artA.height * 0.25, (laneY - artA.y) * 0.25));
+      const targetY = artB.y + Math.max(-artB.height * 0.32, Math.min(artB.height * 0.32, (laneY - artB.y) * 0.35));
+      const p0 = smartNodeExit(nodes[edge.from], a, xEnter, sourceY, fromPorts[eIdx]);
+      const pEnd = smartNodeExit(nodes[edge.to], b, xExit, targetY, toPorts[eIdx]);
       const points = [
         p0,
-        {x: xEnter, y: sourceY},
+        {x: xEnter, y: p0.y},
         {x: xEnter, y: laneY},
         {x: xExit, y: laneY},
-        {x: xExit, y: targetY},
+        {x: xExit, y: pEnd.y},
         pEnd,
       ];
-      // Stagger initial label anchor along the horizontal corridor when multiple lanes share the gap
-      const frac = lanes.length === 1 ? 0.5 : 0.34 + (laneIdx / Math.max(1, lanes.length - 1)) * 0.32;
+      const frac = lanes.length === 1 ? 0.5 : 0.32 + (laneIdx / Math.max(1, lanes.length - 1)) * 0.36;
       return {x: xEnter + (xExit - xEnter) * frac, y: laneY, points};
     }
 
@@ -802,56 +1162,59 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
       const turnBot = rowCenter[turnGapRow + 1] - rowH[turnGapRow + 1] / 2;
       const turnY = turnTop + ((laneIdx + 1) / (lanes.length + 1)) * (turnBot - turnTop);
       const targetX = b.x + Math.max(-b.width * 0.32, Math.min(b.width * 0.32, (laneX - b.x) * 0.35));
-      const p0 = boxExit(a, laneX, a.y);
-      const pEnd = boxExit(b, targetX, turnY);
+      const p0 = smartNodeExit(nodes[edge.from], a, laneX, a.y, fromPorts[eIdx]);
+      const pEnd = smartNodeExit(nodes[edge.to], b, targetX, turnY, toPorts[eIdx]);
       const points = [
         p0,
-        {x: laneX, y: a.y},
+        {x: laneX, y: p0.y},
         {x: laneX, y: turnY},
-        {x: targetX, y: turnY},
+        {x: pEnd.x, y: turnY},
         pEnd,
       ];
-      const midY = a.y + (turnY - a.y) * (0.35 + (laneIdx / Math.max(1, lanes.length)) * 0.35);
+      const midY = p0.y + (turnY - p0.y) * (0.35 + (laneIdx / Math.max(1, lanes.length)) * 0.35);
       return {x: laneX, y: midY, points};
     }
 
-    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    const artA = getNodeGeometry(nodes[edge.from], a).art;
+    const artB = getNodeGeometry(nodes[edge.to], b).art;
+    const sameRowHoriz = ca && cb && ca.row === cb.row && Math.abs(ca.col - cb.col) === 1;
+    const mx = (artA.x + artB.x) / 2;
+    const my = sameRowHoriz ? (artA.y + artB.y) / 2 : (a.y + b.y) / 2;
     let ctrlX = mx, ctrlY = my;
-    if (ca.col === cb.col && Math.abs(ca.row - cb.row) > 1) {
-      // Skips intermediate row(s) in same column: bow cleanly outside the column
-      const bowDir = a.x >= totalW / 2 ? 1 : -1;
-      ctrlX = mx + bowDir * (colW[ca.col] / 2 + 44);
-    } else if (ca.row === cb.row && Math.abs(ca.col - cb.col) > 1) {
-      // Skips intermediate column(s) in same row (unblocked): bow gently above
-      ctrlY = my - (rowH[ca.row] / 2 + 34);
-    } else if (ca.col !== cb.col && ca.row !== cb.row) {
-      // Diagonal transition: bend toward the unoccupied corner cell to avoid grazing neighbor labels
-      const corner1Occupied = cells.has(`${cb.col}:${ca.row}`);
-      const corner2Occupied = cells.has(`${ca.col}:${cb.row}`);
-      const useCorner2 = corner1Occupied && !corner2Occupied;
-      const elbowX = useCorner2 ? a.x : b.x;
-      const elbowY = useCorner2 ? b.y : a.y;
-      ctrlX = mx * 0.45 + elbowX * 0.55;
-      ctrlY = my * 0.45 + elbowY * 0.55;
+    if (ca && cb) {
+      if (ca.col === cb.col && Math.abs(ca.row - cb.row) > 1) {
+        const bowDir = a.x >= totalW / 2 ? 1 : -1;
+        ctrlX = mx + bowDir * (colW[ca.col] / 2 + 44);
+      } else if (ca.row === cb.row && Math.abs(ca.col - cb.col) > 1) {
+        ctrlY = my - (rowH[ca.row] / 2 + 34);
+      } else if (ca.col !== cb.col && ca.row !== cb.row) {
+        const corner1Occupied = cells.has(`${cb.col}:${ca.row}`);
+        const corner2Occupied = cells.has(`${ca.col}:${cb.row}`);
+        const useCorner2 = corner1Occupied && !corner2Occupied;
+        const elbowX = useCorner2 ? a.x : b.x;
+        const elbowY = useCorner2 ? b.y : a.y;
+        ctrlX = mx * 0.45 + elbowX * 0.55;
+        ctrlY = my * 0.45 + elbowY * 0.55;
+      }
     }
-    return bezierRoute(a, b, ctrlX, ctrlY);
+    return bezierRoute(a, b, ctrlX, ctrlY, nodes[edge.from], nodes[edge.to], fromPorts[eIdx], toPorts[eIdx]);
   });
 
   const regionBoxes = computeRegionBoxes(nodes, nodeBoxes, regions, null);
-  rerouteRegionEdges(edges, edgeRoutes, nodeBoxes, regionBoxes);
-  const activeBoxes = nodeBoxes.filter(Boolean);
-  const regionHeaderBoxes = regionBoxes.flatMap((rb, i) => {
-    const r = regions[i];
-    if (!rb || !rb.width || !r?.headerPad || r.headerPad <= 12) return [];
-    const h = Math.max(18, r.headerPad - 6);
-    return [{x: rb.x, y: rb.y - rb.height / 2 + h / 2 + 4, width: Math.max(80, Math.min(rb.width - 12, r.minWidth || rb.width * 0.75)), height: h}];
-  });
-  resolveEdgeLabels(edges, edgeRoutes, [...activeBoxes, ...regionHeaderBoxes]);
+  rerouteRegionEdges(nodes, edges, edgeRoutes, nodeBoxes, regionBoxes);
+  deflectBlockedEdges(nodes, edges, nodeBoxes, edgeRoutes, fromPorts, toPorts);
+  spreadHubEndpoints(nodes, edges, nodeBoxes, edgeRoutes, fromPorts, toPorts);
 
-  // Place detached ungrouped footer annotations centered cleanly below the main scene
+  const activeVisualBoxes = nodeBoxes
+    .map((b, i) => (b ? getNodeGeometry(nodes[i], b).visual : null))
+    .filter(/** @returns {b is Box} */ b => Boolean(b));
+  const {headers, walls} = buildRegionObstacles(regionBoxes, regions);
+  resolveEdgeLabels(edges, edgeRoutes, [...activeVisualBoxes, ...headers], walls);
+
   if (footerNodes.length) {
     let minX = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const b of activeBoxes) {
+    for (const b of nodeBoxes) {
+      if (!b) continue;
       minX = Math.min(minX, b.x - b.width / 2);
       maxX = Math.max(maxX, b.x + b.width / 2);
       maxY = Math.max(maxY, b.y + b.height / 2);
@@ -874,7 +1237,8 @@ function arrangeSpatial(nodes, edges, regions, available = 720) {
 }
 
 /**
- * Lay out cyclic processes (Krebs cycle, water cycle, Calvin cycle, Carnot cycle) on a clean ring.
+ * Lay out cyclic processes (Krebs cycle, Calvin cycle, Carnot cycle) on a clean ring,
+ * automatically separating tributary feeder/product branches outside the ring and enclosing compartments.
  * @param {LayoutNode[]} nodes
  * @param {LayoutEdge[]} edges
  * @param {LayoutRegion[]} regions
@@ -889,23 +1253,46 @@ function arrangeCycle(nodes, edges, regions, available = 720) {
   const useRingSubset = connected.size >= 2 && connected.size < n;
 
   /** @type {number[]} */
-  const order = [];
-  /** @type {number[]} */
   const detached = [];
+  for (let i = 0; i < n; i++) {
+    if (useRingSubset && !connected.has(i)) detached.push(i);
+  }
+
+  // Iteratively prune in-degree=0 feeders and out-degree=0 products to isolate the true cycle core (>=3 nodes)
+  const coreSet = new Set(useRingSubset ? [...connected] : Array.from({length: n}, (_, i) => i));
+  let pruned = true;
+  while (pruned && coreSet.size > 3) {
+    pruned = false;
+    for (const id of [...coreSet]) {
+      const hasIn = edges.some(e => e.to === id && e.from !== id && coreSet.has(e.from));
+      const hasOut = edges.some(e => e.from === id && e.to !== id && coreSet.has(e.to));
+      if (!hasIn || !hasOut) {
+        if (coreSet.size - 1 >= 3) {
+          coreSet.delete(id);
+          pruned = true;
+        }
+      }
+    }
+  }
+
+  /** @type {number[]} */
+  const order = [];
   const visited = new Set();
   for (let start = 0; start < n; start++) {
-    if (useRingSubset && !connected.has(start)) {
-      detached.push(start);
-      continue;
-    }
-    if (visited.has(start)) continue;
+    if (!coreSet.has(start) || visited.has(start)) continue;
     let cur = start;
     while (cur >= 0 && !visited.has(cur)) {
       visited.add(cur);
       order.push(cur);
-      const nextEdge = edges.find(e => e.from === cur && !visited.has(e.to) && (!useRingSubset || connected.has(e.to)));
+      const nextEdge = edges.find(e => e.from === cur && !visited.has(e.to) && coreSet.has(e.to));
       cur = nextEdge ? nextEdge.to : -1;
     }
+  }
+
+  /** @type {number[]} */
+  const tributaries = [];
+  for (let i = 0; i < n; i++) {
+    if (!coreSet.has(i) && !detached.includes(i)) tributaries.push(i);
   }
 
   const ringCount = order.length;
@@ -922,28 +1309,84 @@ function arrangeCycle(nodes, edges, regions, available = 720) {
 
   /** @type {(Box & {topInset?:number})[]} */
   const nodeBoxes = new Array(n);
-  let ringBottom = -Infinity;
+  /** @type {number[]} */
+  const slotAngles = new Array(ringCount);
   for (let slot = 0; slot < ringCount; slot++) {
     const idx = order[slot];
     const theta = -Math.PI / 2 + (2 * Math.PI * slot) / ringCount;
-    const x = rx * Math.cos(theta);
-    const y = ry * Math.sin(theta);
-    nodeBoxes[idx] = {x, y, width: nodes[idx].width, height: nodes[idx].height, topInset: nodes[idx].topInset};
-    ringBottom = Math.max(ringBottom, y + nodes[idx].height / 2);
+    slotAngles[slot] = theta;
+    nodeBoxes[idx] = {
+      x: rx * Math.cos(theta),
+      y: ry * Math.sin(theta),
+      width: nodes[idx].visualW,
+      height: nodes[idx].visualH,
+      topInset: 0,
+    };
   }
-  let noteY = ringBottom + 28;
+
+  // Compute preliminary compartment bounds around the core ring so external feeder nodes clear headers cleanly
+  const prelimRegions = computeRegionBoxes(nodes, nodeBoxes, regions, null);
+
+  tributaries.forEach((tIdx, k) => {
+    const outEdge = edges.find(e => e.from === tIdx && slotOf[e.to] >= 0);
+    const inEdge = edges.find(e => e.to === tIdx && slotOf[e.from] >= 0);
+    const anchorNode = outEdge ? outEdge.to : inEdge ? inEdge.from : order[0];
+    const slot = Math.max(0, slotOf[anchorNode]);
+    const baseTheta = slotAngles[slot] ?? -Math.PI / 2;
+    const angleShift = outEdge ? -0.22 : 0.22;
+    const theta = baseTheta + angleShift + (k % 2 ? 0.08 : 0);
+    const extraR = Math.max(nodes[tIdx].visualW, nodes[tIdx].visualH) * 0.55 + (compact ? 78 : 102);
+    let tx = (rx + extraR) * Math.cos(theta);
+    let ty = (ry + extraR) * Math.sin(theta);
+
+    // Ensure external tributary sits completely outside any compartment it does not belong to
+    const myRegion = nodes[tIdx].regionId ?? -1;
+    prelimRegions.forEach((rb, rIdx) => {
+      if (!rb || !rb.width || rIdx === myRegion) return;
+      const halfW = rb.width / 2 + nodes[tIdx].visualW / 2 + 24;
+      const halfH = rb.height / 2 + nodes[tIdx].visualH / 2 + 28;
+      if (Math.abs(tx - rb.x) < halfW && Math.abs(ty - rb.y) < halfH) {
+        if (Math.abs(Math.sin(theta)) >= Math.abs(Math.cos(theta))) {
+          ty = theta < 0 ? rb.y - halfH : rb.y + halfH;
+        } else {
+          tx = Math.cos(theta) < 0 ? rb.x - halfW : rb.x + halfW;
+        }
+      }
+    });
+
+    nodeBoxes[tIdx] = {
+      x: tx,
+      y: ty,
+      width: nodes[tIdx].visualW,
+      height: nodes[tIdx].visualH,
+      topInset: 0,
+    };
+  });
+
+  const regionBoxes = computeRegionBoxes(nodes, nodeBoxes, regions, null);
+
+  let sceneBottom = -Infinity;
+  for (const b of nodeBoxes) {
+    if (b) sceneBottom = Math.max(sceneBottom, b.y + b.height / 2);
+  }
+  for (const rb of regionBoxes) {
+    if (rb?.height) sceneBottom = Math.max(sceneBottom, rb.y + rb.height / 2);
+  }
+
+  let noteY = (Number.isFinite(sceneBottom) ? sceneBottom : ry) + 28;
   for (const idx of detached) {
     nodeBoxes[idx] = {
       x: 0,
-      y: noteY + nodes[idx].height / 2,
-      width: nodes[idx].width,
-      height: nodes[idx].height,
-      topInset: nodes[idx].topInset,
+      y: noteY + nodes[idx].visualH / 2,
+      width: nodes[idx].visualW,
+      height: nodes[idx].visualH,
+      topInset: 0,
     };
-    noteY += nodes[idx].height + 14;
+    noteY += nodes[idx].visualH + 14;
   }
 
-  const edgeRoutes = edges.map(edge => {
+  const {fromPorts, toPorts} = resolveAutoPorts(nodes, edges, nodeBoxes);
+  const edgeRoutes = edges.map((edge, eIdx) => {
     const a = nodeBoxes[edge.from];
     const b = nodeBoxes[edge.to];
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
@@ -961,17 +1404,22 @@ function arrangeCycle(nodes, edges, regions, available = 720) {
       cx = mx + nx * 22;
       cy = my + ny * 22;
     }
-    return bezierRoute(a, b, cx, cy);
+    return bezierRoute(a, b, cx, cy, nodes[edge.from], nodes[edge.to], fromPorts[eIdx], toPorts[eIdx]);
   });
 
-  const regionBoxes = computeRegionBoxes(nodes, nodeBoxes, regions, null);
-  rerouteRegionEdges(edges, edgeRoutes, nodeBoxes, regionBoxes);
+  rerouteRegionEdges(nodes, edges, edgeRoutes, nodeBoxes, regionBoxes);
+  deflectBlockedEdges(nodes, edges, nodeBoxes, edgeRoutes, fromPorts, toPorts);
+  const activeVisualBoxes = nodeBoxes
+    .map((b, i) => (b ? getNodeGeometry(nodes[i], b).visual : null))
+    .filter(/** @returns {b is Box} */ b => Boolean(b));
+  const {headers, walls} = buildRegionObstacles(regionBoxes, regions);
+  resolveEdgeLabels(edges, edgeRoutes, [...activeVisualBoxes, ...headers], walls);
+
   return normalizeBounds(nodeBoxes, regionBoxes, edgeRoutes, edges, 18);
 }
 
 /**
- * Fold a long single-path linear chain (with optional detached notes and non-nested
- * contiguous stage compartments) into a compact serpentine multi-row grid.
+ * Fold a long single-path linear chain into a compact serpentine multi-row grid.
  * @param {LayoutNode[]} nodes
  * @param {LayoutEdge[]} edges
  * @param {LayoutRegion[]} regions
@@ -982,7 +1430,6 @@ function arrangeCycle(nodes, edges, regions, available = 720) {
 function trySerpentineChain(nodes, edges, regions, available, forceCompactMobile = false) {
   const n = nodes.length;
   if (n < 4 || edges.length < 3) return null;
-  // Require non-nested regions if compartments are present
   for (const r of regions) {
     if (r.parent >= 0 || r.children.length > 0) return null;
   }
@@ -1000,7 +1447,7 @@ function trySerpentineChain(nodes, edges, regions, available, forceCompactMobile
   const connected = [];
   for (let i = 0; i < n; i++) {
     if (inDeg[i] + outDeg[i] > 0) connected.push(i);
-    else if ((nodes[i].regionId ?? -1) >= 0) return null; // unlinked node inside a region: keep dagre
+    else if ((nodes[i].regionId ?? -1) >= 0) return null;
   }
   const m = connected.length;
   if (m < 4 || edges.length !== m - 1) return null;
@@ -1013,7 +1460,6 @@ function trySerpentineChain(nodes, edges, regions, available, forceCompactMobile
   }
   if (order.length !== m) return null;
 
-  // Verify every region's members form a single contiguous run in `order`
   const seenRegions = new Set();
   /** @type {{regId: number, items: number[]}[]} */
   const runs = [];
@@ -1043,7 +1489,6 @@ function trySerpentineChain(nodes, edges, regions, available, forceCompactMobile
       placed[nodeIdx] = {...nodes[nodeIdx], place: {col, row}};
     });
   } else {
-    // Serpentine run-by-run so every compartment stays rectangular and transitions drop straight down
     let curRow = 0;
     let entryCol = 0;
     for (const run of runs) {
@@ -1069,9 +1514,7 @@ function trySerpentineChain(nodes, edges, regions, available, forceCompactMobile
 }
 
 /**
- * On narrow/mobile screens, stack sibling compartments vertically (top-to-bottom)
- * instead of letting dagre place them side-by-side into an ultra-wide figure.
- * Supports an optional single outer wrapper compartment (e.g. Chloroplast wrapping 3 child compartments).
+ * On narrow/mobile screens, stack sibling compartments vertically (top-to-bottom).
  * @param {LayoutNode[]} nodes
  * @param {LayoutEdge[]} edges
  * @param {LayoutRegion[]} regions
@@ -1081,7 +1524,6 @@ function trySerpentineChain(nodes, edges, regions, available, forceCompactMobile
 function arrangeStackedRegions(nodes, edges, regions, available) {
   if (regions.length < 2) return null;
   const topRegions = regions.map((_, i) => i).filter(i => regions[i].parent < 0);
-  // Either 2+ top-level compartments, or 1 outer wrapper compartment with 2+ child compartments
   /** @type {number[]} */
   let stackIds = [];
   if (topRegions.length >= 2) {
@@ -1092,7 +1534,6 @@ function arrangeStackedRegions(nodes, edges, regions, available) {
     return null;
   }
 
-  // Collect full node membership per stacked region
   /** @type {Map<number, number[]>} */
   const stackMembers = new Map();
   /** @type {Map<number, number>} */
@@ -1111,7 +1552,6 @@ function arrangeStackedRegions(nodes, edges, regions, available) {
   }
   if (stackMembers.size < 2) return null;
 
-  // Assign any remaining nodes (outside the stacked sub-regions) into before/after groups
   /** @type {number[]} */
   const looseBefore = [];
   /** @type {number[]} */
@@ -1123,7 +1563,6 @@ function arrangeStackedRegions(nodes, edges, regions, available) {
     else looseAfter.push(i);
   }
 
-  // Lay out each stacked sub-region compactly on its own vertical/2-col mini-grid
   /** @type {({rId: number, members: number[], boxes: Map<number, Box>, width: number, height: number})[]} */
   const blocks = [];
   for (const rId of stackIds) {
@@ -1132,7 +1571,6 @@ function arrangeStackedRegions(nodes, edges, regions, available) {
     const memberSet = new Set(members);
     const localEdges = edges.filter(e => memberSet.has(e.from) && memberSet.has(e.to));
 
-    // Mini dagre TB inside this sub-region (compact nodesep/ranksep)
     const sg = new Graph({multigraph: true});
     sg.setGraph({rankdir: 'TB', nodesep: 18, edgesep: 16, ranksep: 32, marginx: 0, marginy: 0});
     for (const m of members) {
@@ -1165,14 +1603,12 @@ function arrangeStackedRegions(nodes, edges, regions, available) {
   const nodeBoxes = new Array(nodes.length);
   let curY = 0;
 
-  // Loose input nodes above the stack
   for (const i of looseBefore) {
     const w = nodes[i].visualW, h = nodes[i].visualH;
     nodeBoxes[i] = {x: 0, y: curY + h / 2, width: w, height: h, topInset: 0};
     curY += h + 46;
   }
 
-  // Stack each sub-region vertically with clean inter-region header & edge-label clearance
   blocks.forEach((blk, bIdx) => {
     const reg = regions[blk.rId];
     const padBottom = PAD + (reg.shape === 'cell' ? 10 : reg.shape === 'nucleus' ? 8 : 0);
@@ -1183,7 +1619,6 @@ function arrangeStackedRegions(nodes, edges, regions, available) {
     curY += blk.height + padBottom;
   });
 
-  // Loose output / footnote nodes below the stack
   if (looseAfter.length) {
     curY += 32;
     for (const i of looseAfter) {
@@ -1193,8 +1628,9 @@ function arrangeStackedRegions(nodes, edges, regions, available) {
     }
   }
 
+  const {fromPorts, toPorts} = resolveAutoPorts(nodes, edges, nodeBoxes);
   const maxBlockW = blocks.reduce((m, b) => Math.max(m, b.width), 260);
-  const edgeRoutes = edges.map(edge => {
+  const edgeRoutes = edges.map((edge, eIdx) => {
     const a = nodeBoxes[edge.from];
     const b = nodeBoxes[edge.to];
     const sa = nodeToStack.get(edge.from) ?? -1;
@@ -1204,16 +1640,13 @@ function arrangeStackedRegions(nodes, edges, regions, available) {
       const ia = stackIds.indexOf(sa), ib = stackIds.indexOf(sb);
       const span = Math.abs(ia - ib);
       if (ib < ia) {
-        // Backward / feedback edge going upward across compartments: sweep cleanly along the right margin
         const bowX = Math.max(a.x, b.x) + maxBlockW * 0.42 + span * 26;
-        return bezierRoute(a, b, bowX, my);
+        return bezierRoute(a, b, bowX, my, nodes[edge.from], nodes[edge.to], fromPorts[eIdx], toPorts[eIdx]);
       }
       if (span > 1) {
-        // Forward edge skipping an intermediate compartment: sweep cleanly along the left margin
         const bowX = Math.min(a.x, b.x) - maxBlockW * 0.42 - span * 24;
-        return bezierRoute(a, b, bowX, my);
+        return bezierRoute(a, b, bowX, my, nodes[edge.from], nodes[edge.to], fromPorts[eIdx], toPorts[eIdx]);
       }
-      // Adjacent downward cross-compartment edge: bow gently left if the source isn't at the bottom or target isn't at the top of its sub-region
       const srcSub = blocks[ia], dstSub = blocks[ib];
       const srcBottom = Math.max(...srcSub.members.map(m => nodeBoxes[m].y));
       const dstTop = Math.min(...dstSub.members.map(m => nodeBoxes[m].y));
@@ -1221,31 +1654,28 @@ function arrangeStackedRegions(nodes, edges, regions, available) {
       const ctrlX = crossesInternal
         ? Math.min(a.x, b.x) - maxBlockW * 0.36
         : mx + (b.x === a.x ? 0 : (b.x - a.x) * 0.15);
-      return bezierRoute(a, b, ctrlX, my);
+      return bezierRoute(a, b, ctrlX, my, nodes[edge.from], nodes[edge.to], fromPorts[eIdx], toPorts[eIdx]);
     }
-    return bezierRoute(a, b, mx, my);
+    return bezierRoute(a, b, mx, my, nodes[edge.from], nodes[edge.to], fromPorts[eIdx], toPorts[eIdx]);
   });
 
   const regionBoxes = computeRegionBoxes(nodes, nodeBoxes, regions, null);
-  rerouteRegionEdges(edges, edgeRoutes, nodeBoxes, regionBoxes);
-  const regionHeaderBoxes = regionBoxes.flatMap((rb, i) => {
-    const r = regions[i];
-    if (!rb || !rb.width || !r?.headerPad || r.headerPad <= 12) return [];
-    const h = Math.max(18, r.headerPad - 6);
-    return [{x: rb.x, y: rb.y - rb.height / 2 + h / 2 + 4, width: Math.max(80, Math.min(rb.width - 12, r.minWidth || rb.width * 0.75)), height: h}];
-  });
-  resolveEdgeLabels(edges, edgeRoutes, [...nodeBoxes.filter(Boolean), ...regionHeaderBoxes]);
-  const res = normalizeBounds(nodeBoxes, regionBoxes, edgeRoutes, edges, 12);
-  return res.width < available * 1.75 ? res : res;
+  rerouteRegionEdges(nodes, edges, edgeRoutes, nodeBoxes, regionBoxes);
+  deflectBlockedEdges(nodes, edges, nodeBoxes, edgeRoutes, fromPorts, toPorts);
+  const activeVisualBoxes = nodeBoxes
+    .map((b, i) => (b ? getNodeGeometry(nodes[i], b).visual : null))
+    .filter(/** @returns {b is Box} */ b => Boolean(b));
+  const {headers, walls} = buildRegionObstacles(regionBoxes, regions);
+  resolveEdgeLabels(edges, edgeRoutes, [...activeVisualBoxes, ...headers], walls);
+  return normalizeBounds(nodeBoxes, regionBoxes, edgeRoutes, edges, 12);
 }
 
 /**
- * Keep the graph local: Dagre mutates its labels. Only synthetic keys enter
- * graphlib; user labels need not be unique, ASCII, or safe object keys.
+ * Main deterministic layout router supporting 'LR', 'TB', 'BT', 'cycle', and 'spatial' (Place) modes.
  * @param {LayoutNode[]} nodes
  * @param {LayoutEdge[]} edges
  * @param {LayoutRegion[]} regions
- * @param {'LR'|'TB'|'cycle'|'spatial'} direction
+ * @param {'LR'|'TB'|'BT'|'cycle'|'spatial'} direction
  * @param {number} [available]
  * @param {boolean} [autoWrap]
  * @returns {Size & {nodes: (Box & {topInset?:number})[], regions: Box[], edges: (Point & {points: Point[]})[]}}
@@ -1265,7 +1695,6 @@ export function arrange(nodes, edges, regions, direction, available = 720, autoW
     const folded = trySerpentineChain(nodes, edges, regions, available, mobileCompactChain);
     if (folded) return arrangeSpatial(folded, edges, regions, available);
   }
-  // Separate detached ungrouped annotations so dagre doesn't push the main flow off-center
   const degree = new Array(nodes.length).fill(0);
   for (const e of edges) { degree[e.from]++; degree[e.to]++; }
   /** @type {number[]} */
@@ -1283,16 +1712,19 @@ export function arrange(nodes, edges, regions, direction, available = 720, autoW
 
   const g = new Graph({multigraph: true, compound: true});
   const horizontal = direction === 'LR';
-  const rankdir = edges.length ? (direction === 'TB' ? 'TB' : 'LR') : horizontal ? 'TB' : 'LR';
+  const rankdir = edges.length
+    ? (direction === 'BT' ? 'BT' : direction === 'TB' ? 'TB' : 'LR')
+    : horizontal ? 'TB' : 'LR';
+  const isVert = rankdir === 'TB' || rankdir === 'BT';
   const regionEdges = edges.filter(e => (e.fromRegion ?? -1) >= 0 || (e.toRegion ?? -1) >= 0);
-  const maxRegEdgeSpan = regionEdges.reduce((m, e) => Math.max(m, rankdir === 'TB' ? (e.height || 0) : (e.width || 0)), 0);
-  const baseRanksep = direction === 'TB' ? (regions.length ? 36 : 32) : (regions.length ? 52 : 40);
+  const maxRegEdgeSpan = regionEdges.reduce((m, e) => Math.max(m, isVert ? (e.height || 0) : (e.width || 0)), 0);
+  const baseRanksep = isVert ? (regions.length ? 38 : 34) : (regions.length ? 54 : 42);
   const ranksep = regionEdges.length
-    ? Math.max(baseRanksep, maxRegEdgeSpan + (rankdir === 'TB' ? 68 : 74))
+    ? Math.max(baseRanksep, maxRegEdgeSpan + (isVert ? 68 : 74))
     : baseRanksep;
   g.setGraph({
     rankdir,
-    nodesep: 22,
+    nodesep: 24,
     edgesep: 20,
     ranksep,
     marginx: MARGIN,
@@ -1318,13 +1750,32 @@ export function arrange(nodes, edges, regions, direction, available = 720, autoW
     const b = g.node('n' + i);
     nodeBoxes[i] = {x: b.x, y: b.y, width: b.width, height: b.height, topInset: nd.topInset};
   });
+
+  const {fromPorts, toPorts} = resolveAutoPorts(nodes, edges, nodeBoxes);
   const edgeRoutes = edges.map(({from, to}, i) => {
     const e = g.edge('n' + from, 'n' + to, 'e' + i);
-    return {x: e.x, y: e.y, points: e.points.map(p => ({x: p.x, y: p.y}))};
+    const pts = e.points.map(p => ({x: p.x, y: p.y}));
+    const a = nodeBoxes[from], b = nodeBoxes[to];
+    if (a && pts.length >= 2) {
+      pts[0] = smartNodeExit(nodes[from], a, pts[1].x, pts[1].y, fromPorts[i]);
+    }
+    if (b && pts.length >= 2) {
+      const prev = pts[pts.length - 2];
+      pts[pts.length - 1] = smartNodeExit(nodes[to], b, prev.x, prev.y, toPorts[i]);
+    }
+    return {x: e.x, y: e.y, points: pts};
   });
 
   const regionBoxes = computeRegionBoxes(nodes, nodeBoxes, regions, g);
-  rerouteRegionEdges(edges, edgeRoutes, nodeBoxes, regionBoxes);
+  rerouteRegionEdges(nodes, edges, edgeRoutes, nodeBoxes, regionBoxes);
+  deflectBlockedEdges(nodes, edges, nodeBoxes, edgeRoutes, fromPorts, toPorts);
+  spreadHubEndpoints(nodes, edges, nodeBoxes, edgeRoutes, fromPorts, toPorts);
+
+  const activeVisualBoxes = nodeBoxes
+    .map((b, i) => (b ? getNodeGeometry(nodes[i], b).visual : null))
+    .filter(/** @returns {b is Box} */ b => Boolean(b));
+  const {headers, walls} = buildRegionObstacles(regionBoxes, regions);
+  resolveEdgeLabels(edges, edgeRoutes, [...activeVisualBoxes, ...headers], walls);
 
   if (detached.length) {
     let minX = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -1349,7 +1800,6 @@ export function arrange(nodes, edges, regions, direction, available = 720, autoW
     }
   }
   const res = normalizeBounds(nodeBoxes, regionBoxes, edgeRoutes, edges, MARGIN);
-  // On mobile/narrow viewports, if dagre still placed sibling compartments side-by-side into an ultra-wide canvas, stack them vertically.
   if (available < 560 && regions.length >= 2 && res.width > available * 1.65) {
     const stacked = arrangeStackedRegions(nodes, edges, regions, available);
     if (stacked && stacked.width < res.width * 0.78) return stacked;

@@ -9,18 +9,18 @@
 <h1 align="center">Open Scientific UI — Generative Scientific Figures</h1>
 
 <p align="center">
-  <strong>Zero-collision textbook-grade scientific illustrations for React, LLM Tool Calling, and OpenUI Lang.</strong>
+  <strong>Zero-collision textbook &amp; publication-grade scientific illustrations for React, LLM Tool Calling, MCP, and OpenUI Lang.</strong>
 </p>
 
 <p align="center">
   <img alt="Domains" src="https://img.shields.io/badge/Domains-12_STEM_Fields-0d9488?style=flat-square" />
   <img alt="Components" src="https://img.shields.io/badge/Components-101_Parts_%C2%B7_391_Glyphs-2563eb?style=flat-square" />
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.x-3178c6?style=flat-square" />
+  <img alt="Themes" src="https://img.shields.io/badge/Themes-Textbook_%C2%B7_Journal_%C2%B7_Mono_%C2%B7_Dark-7c3aed?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/License-MITNC--1.0_(No_Claude)-f59e0b?style=flat-square" />
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a> · <a href="https://shuqi2077.github.io/open-scientific-ui/docs/">Interactive Showcase Page</a>
+  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a> · <a href="https://shuqi2077.github.io/open-scientific-ui/docs/">Interactive Vector Playground &amp; Showcase</a>
 </p>
 
 ---
@@ -76,73 +76,84 @@ Every figure below was generated **zero-shot from a single natural-language prom
 
 ## Why Open Scientific UI?
 
-When LLMs write raw `<svg>` directly, coordinates drift, text overlaps arrows, membranes clip labels, and chemical structures hallucinate invalid valence. Open Scientific UI lets the model output **compact semantic structure** while the engine handles geometry, routing, and scientific fidelity:
+When LLMs write raw `<svg>` directly, coordinates drift, text overlaps arrows, membranes clip labels, and chemical structures hallucinate invalid valence. Open Scientific UI lets the model output **compact semantic structure** while the engine handles geometry, routing, self-healing coercion, and scientific fidelity:
 
 | Capability | Raw LLM `<svg>` | Open Scientific UI |
 | --- | --- | --- |
-| **Collision & routing** | Frequent text/arrow overlap & clipping | Deterministic 2D grid (`Place`), serpentine chains, cyclic rings, inter-row corridor bypass & label collision resolver |
-| **Biological & physical fidelity** | Generic circles/boxes | 101 domain components · 391 transparent vector glyphs (12 virus morphologies, 6 mitosis phases, Cas9, quantum gates, circuits, etc.) |
-| **2D chemical structures** | Hallucinated bond angles | Real SMILES → 2D skeletal depiction via lazy **OpenChemLib** + auto-subscript `ChemicalFormula` |
-| **Token budget** | High output token cost & brittle retries | **~1,200–1,650 prompt tokens** per on-demand domain (~4,000 for all 12 domains) |
-| **Runtime integration** | Static string blob | **Decoupled Core** (React + JSON / Tool Calling, zero OpenUI) **+ Optional OpenUI Lang streaming adapter** |
+| **Collision & routing** | Frequent text/arrow overlap & clipping | Deterministic 2D grid (`col, row` / `Place`), serpentine chains, tributary-aware `cycle` rings, obstacle-deflected splines, multi-port coaxial pins & membrane-aware label avoidance |
+| **Biological & physical fidelity** | Generic circles/boxes | 101 domain components · 391 vector glyphs + data-driven curves, matrices, loss plots & multi-step reaction profiles |
+| **2D chemical & math typography** | Hallucinated bond angles & raw ASCII | Real SMILES → 2D skeletal depiction via lazy **OpenChemLib**, equilibrium harpoons (`⇌`), dual arrow conditions, auto IUPAC formula subscripts & exponents |
+| **LLM resilience & token budget** | High output cost & brittle retries | **~1,200–1,650 prompt tokens** via bilingual `matchDomains()` + self-healing enum/type coercion + streaming partial-JSON stabilization |
+| **Runtime & headless integration** | Static string blob | **React + Tool Calling** (`./core`), **Zero-DOM Node/Edge SSR** (`./ssr`), **CLI & stdio MCP Server** (`sci-ui`), and **OpenUI Lang** (`./openui`) |
 
 ---
 
-## Architecture (Decoupled Two-Layer Design)
+## Architecture
 
-- `@confocal/open-scientific-ui/core` — **Zero OpenUI dependency.** Standalone `<ScientificFigure />`, provider-safe `createFigureToolSchema()` (flat `type` enum + merged typed `props`, compatible with OpenAI / Anthropic / Gemini / OpenRouter / Bedrock / Vercel AI SDK), `createFigurePrompt()`, `loadScientificRenderer()`, on-demand `loadDomain()`, and SVG/PNG exporters.
-- `@confocal/open-scientific-ui/openui` — Thin OpenUI Lang adapter (`loadScientificKit`, `createCoreScientificKit`, `buildScientificKit`, `fromOpenUIElement`). `@openuidev/react-lang` is an **optional peer dependency**.
-- `@confocal/open-scientific-ui/<domain>` — 12 standalone, tree-shakable domain packs with zero OpenUI dependency.
-- `@confocal/open-scientific-ui` — Full convenience bundle exporting both standalone and OpenUI APIs.
+- `@confocal/open-scientific-ui/core` — **Zero OpenUI dependency.** `<ScientificFigure />` (4 themes + streaming stabilization), conflict-free `createFigureToolSchema()` (compatible with OpenAI `strict`, Anthropic, Gemini, Bedrock, Vercel AI SDK), bilingual `matchDomains()`, `auditFigureGeometry()`, `preloadFigure()`, `renderFigureToSvg()`, and full-chrome SVG/PNG exporters.
+- `@confocal/open-scientific-ui/ssr` — Pure headless `renderFigureToSvg()` / `renderFigureToSvgSync()` requiring zero `react-dom` or browser DOM.
+- `@confocal/open-scientific-ui/mcp` & `sci-ui` CLI — Ready-to-run command-line renderer, CI geometry auditor, and JSON-RPC 2.0 `stdio` Model Context Protocol server.
+- `@confocal/open-scientific-ui/openui` — Thin OpenUI Lang streaming adapter (`@openuidev/react-lang` optional peer dependency).
+- `@confocal/open-scientific-ui/<domain>` — 12 tree-shakable STEM domain packs.
 
 ---
 
 ## Quick Start
 
-### Option 1: Standalone React + JSON / Tool Calling (Zero OpenUI)
+### Option 1: Standalone React + Tool Calling (Zero OpenUI)
 
 ```tsx
 import {z} from 'zod/v4';
 import {
   ScientificFigure,
-  createFigureToolSchema,
-  createFigurePrompt,
+  matchDomains,
+  loadScientificRenderer,
 } from '@confocal/open-scientific-ui/core';
-import {computing} from '@confocal/open-scientific-ui/computing';
 
-// 1. Pass to OpenAI / Anthropic / Gemini / Vercel AI SDK Tool Calling
-export const toolParameters = z.toJSONSchema(createFigureToolSchema(computing), {
+// 1. Route the user prompt (EN/ZH) to 1-2 relevant STEM domains (~1.2k tokens)
+const domains = matchDomains('Draw the Transformer encoder-decoder architecture');
+const renderer = await loadScientificRenderer({domains});
+
+// 2. Pass conflict-free flat tool schema to OpenAI / Anthropic / Gemini / Vercel AI SDK
+export const toolParameters = z.toJSONSchema(renderer.toolSchema, {
   unrepresentable: 'any',
 });
-export const systemPrompt = createFigurePrompt(computing);
+export const systemPrompt = renderer.prompt;
 
-// 2. Render any validated JSON spec directly in React
-const spec = {
-  title: 'Transformer',
-  direction: 'LR' as const,
-  items: [
-    {type: 'TransformerBlock', id: 'enc', props: {label: 'Encoder', repeats: 6}},
-    {type: 'TransformerBlock', id: 'dec', props: {label: 'Decoder', repeats: 6, crossAttention: true}},
-    {type: 'Connector', props: {from: 'enc', to: 'dec', label: 'Memory (K, V)', tone: 'violet'}},
-  ],
-};
-
-export function Diagram() {
-  return <ScientificFigure spec={spec} parts={computing} />;
+// 3. Render with publication themes ("textbook" | "journal" | "monochrome" | "dark")
+export function Diagram({spec, isStreaming}: {spec: any; isStreaming?: boolean}) {
+  return <renderer.Figure spec={spec} theme="journal" streaming={isStreaming} />;
 }
 ```
 
-Or load domains dynamically at runtime:
+### Option 2: Headless Node / Edge SSR, CLI & MCP Server
 
 ```ts
-import {domainCatalog, loadScientificRenderer} from '@confocal/open-scientific-ui/core';
+import {renderFigureToSvg, auditFigureGeometry, loadDomains} from '@confocal/open-scientific-ui/core';
 
-// Use `domainCatalog` to route the user's question to 1–2 relevant domains first
-const renderer = await loadScientificRenderer({domains: ['biology', 'chemistry']});
-// renderer.toolSchema | renderer.prompt | renderer.schema | renderer.Figure
+const svgString = await renderFigureToSvg(spec, {
+  domains: ['chemistry'],
+  theme: 'journal', // Okabe-Ito colorblind-safe publication palette
+});
+
+const parts = await loadDomains(['chemistry']);
+const audit = auditFigureGeometry(spec, parts); // { ok: true, nodeOverlaps: [], edgeNodeCuts: [], ... }
 ```
 
-### Option 2: OpenUI Lang Streaming Adapter
+Or directly from the terminal / coding agents:
+
+```bash
+# Render JSON spec (with 2D SMILES, title header & color legend) to standalone SVG
+npx @confocal/open-scientific-ui render figure.json -o figure.svg --theme journal
+
+# Audit zero-collision geometry invariants in CI
+npx @confocal/open-scientific-ui audit figure.json
+
+# Start stdio MCP Server (route_scientific_domains, get_scientific_components, render_scientific_figure)
+npx @confocal/open-scientific-ui mcp
+```
+
+### Option 3: OpenUI Lang Streaming Adapter
 
 ```tsx
 import {Renderer} from '@openuidev/react-lang';
@@ -153,32 +164,25 @@ const kit = await loadScientificKit({domains: ['computing']});
 const response = `root = ScientificFigure([enc, dec, link], "Transformer")
 enc = TransformerBlock("Encoder", 6)
 dec = TransformerBlock("Decoder", 6, true)
-link = Connector("enc", "dec", "Memory (K, V)", "arrow", "violet")`;
+link = Connector("enc", "dec", "Memory (K, V)", "", "arrow", "violet")`;
 
 export function StreamingDiagram() {
   return <Renderer library={kit.library} response={response} />;
 }
 ```
 
-Extend an existing OpenUI library without replacing its root:
-
-```ts
-import {library as base} from '@openuidev/intelligent-ui-library';
-import {loadScientificKit} from '@confocal/open-scientific-ui/openui';
-
-const kit = await loadScientificKit({domains: ['biology', 'medicine']});
-const combined = base.extend(kit.extension());
-```
-
 ---
 
-## Layout Primitives
+## Layout, Ports & Themes
 
-- **`ScientificFigure(items, title?, direction?)`**: `direction` supports `auto`, `LR`, `TB`, and `cycle` (circular metabolic/physical cycles). Long linear chains automatically fold into compact 3×2 serpentine rows; wide figures scale cleanly via `viewBox` without clipping.
-- **`Place(target, col, row)`**: Coarse 2D grid slot placement for textbook scenes with automatic compartment-boundary ejection, inter-row corridor bypass for blocked multi-column edges, and collision-free edge-label placement.
-- **`Compartment(label, members, tone?, shape?)`**: Supports arbitrary nesting and organic chrome shapes: `box`, `cell` (double plasma membrane), `nucleus` (dashed nuclear envelope), `vesicle`.
-- **`Connector(from, to, label?, kind?, tone?)`**: Connects parts **or compartments** (`arrow`, `both`, `line`, `inhibit`, `dashed`; tones `slate`, `blue`, `teal`, `violet`, `coral`, `gold`).
-- **`Annotation(label)`** & **`Legend(label, color)`**: Connectable callouts and semantic color keys.
+- **`ScientificFigure`**: `direction` supports `auto`, `LR`, `TB`, `BT` (bottom-up neural & energy diagrams), and `cycle` (tributary-aware metabolic/thermodynamic rings). `theme` supports `textbook`, `journal` (Okabe-Ito publication palette), `monochrome`, and `dark`.
+- **Inline `col, row` & `Place(target, col, row)`**: Set `col, row` (`>= 0`) directly on any JSON item (saving ~30% output tokens) or via `Place` for 2D textbook scenes with automatic compartment ejection and inter-row corridor routing.
+- **`Compartment(label, members, tone?, shape?)`**: Arbitrary nesting with organic chrome: `box`, `cell` (double plasma membrane), `nucleus` (dashed nuclear envelope), `vesicle`.
+- **`Connector(from, to, label?, sublabel?, kind?, tone?, fromPort?, toPort?)`**:
+  - `kind`: `arrow`, `both`, `line`, `inhibit`, `dashed`, and `equilibrium` (`⇌` reversible harpoons).
+  - `sublabel`: Secondary reaction conditions below the primary reagent label.
+  - Multi-port pinning: Reference named ports via `from: "cnot1:control"` / `to: "opamp:minus"` (or `fromPort` / `toPort`), with automatic coaxial alignment and dual-wire snapping on circuits and quantum gates.
+- **`Annotation(label)`** & **`Legend(label, color)`**: Connectable callouts and semantic color keys (automatically embedded into exported SVG/PNG files).
 
 ---
 
@@ -188,24 +192,25 @@ const combined = base.extend(kit.extension());
 | --- | --- | --- | --- |
 | **Biology** | `./biology` | ~1.6k tok | `Virus` (12 shapes), `Bacterium` (7), `Cell` (8), `CellDivision` (6 mitosis phases), `Organelle`, `Organ`, `Plant`, `Organism`, `Protein` (7 incl. Cas9/IgG), `DNA`, `RNA`, `GeneStructure`, `BaseSequence`, `PhyloTree`, `EcoPyramid`, `Nucleus`, `Membrane`, `Ribosome`, `Mitochondrion` |
 | **Medicine** | `./medicine` | ~0.7k tok | `Drug` (6 incl. LNP), `MedicalSignal` (ECG/EEG/BP/spirometry/dose-response), `Diagnostic` (MRI/PCR/ELISA/gel/X-ray/microscope), `Physiology` (synapse/alveolus/nephron/vessel/bone/muscle) |
-| **Chemistry** | `./chemistry` | ~1.2k tok | `Molecule` (lazy OpenChemLib SMILES), `ChemicalFormula`, `PeriodicTile`, `Atom` (Aufbau 1–118), `Orbital`, `Bond`, `ReactionEnergy`, `Electrochemistry`, `Labware` |
+| **Chemistry** | `./chemistry` | ~1.2k tok | `Molecule` (lazy OpenChemLib SMILES), `ChemicalFormula`, `PeriodicTile`, `Atom` (Aufbau 1–118), `Orbital`, `Bond`, `ReactionEnergy` (presets + multi-step `steps`), `Electrochemistry`, `Labware` |
 | **Materials** | `./materials` | ~0.8k tok | `Crystal` (SC/BCC/FCC/HCP/graphene/nanotube/polymer), `BandStructure`, `PhaseDiagram` (P-T/heating/P-V/stress-strain), `Thermal` |
-| **Physics** | `./physics` | ~1.2k tok | `Lens`, `Mirror`, `Prism`, `ForceVector`, `ElectricField`, `MagneticField`, `Wave`, `Mechanics`, `EnergyLevel`, `Particle` |
-| **Mathematics** | `./mathematics` | ~1.3k tok | `Vector`, `Geometry`, `CoordinateSystem`, `FunctionPlot`, `VennDiagram`, `Matrix`, `Distribution`, `Solid3D`, `NumberLine`, `StatPlot` (boxplot/volcano/Kaplan-Meier/scatter) |
-| **Computing** | `./computing` | ~1.2k tok | `TransformerBlock` (Masked Self-Attn + Add & Norm), `Attention`, `Embedding`, `Tensor` (1D/2D/3D+), `NeuralLayer` (dense/conv/pool/norm/softmax/positional/rnn/moe), `DataStructure`, `ComputeNode`, `Security`, `MLChart` |
-| **Electronics** | `./electronics` | ~1.1k tok | `Resistor`, `Capacitor`, `Inductor`, `Diode` (4), `Battery`, `Ground`, `Transistor` (4), `LogicGate` (7), `OpAmp`, `Switch`, `Meter`, `Signal` |
+| **Physics** | `./physics` | ~1.2k tok | `Lens`, `Mirror`, `Prism`, `ForceVector`, `ElectricField`, `MagneticField`, `Wave`, `Mechanics`, `EnergyLevel` (custom `fromLevel`/`toLevel`), `Particle` |
+| **Mathematics** | `./mathematics` | ~1.3k tok | `Vector`, `Geometry`, `CoordinateSystem`, `FunctionPlot` (11 presets + custom `points`), `VennDiagram`, `Matrix`, `Distribution`, `Solid3D`, `NumberLine`, `StatPlot` (boxplot/volcano/Kaplan-Meier/custom scatter) |
+| **Computing** | `./computing` | ~1.2k tok | `TransformerBlock` (flow-aligned Self-Attn + Add & Norm), `Attention`, `Embedding`, `Tensor` (1D–4D `dims`), `NeuralLayer` (dense/conv/pool/norm/softmax/positional/rnn/moe), `DataStructure`, `ComputeNode`, `Security`, `MLChart` (presets + custom `series`) |
+| **Electronics** | `./electronics` | ~1.1k tok | Multi-port `Resistor`, `Capacitor`, `Inductor`, `Diode` (4), `Battery`, `Ground`, `Transistor` (4), `LogicGate` (7), `OpAmp`, `Switch`, `Meter`, `Signal` |
 | **Astronomy** | `./astronomy` | ~0.9k tok | `Star` (7), `Planet`, `Orbit`, `Galaxy`, `Spacecraft`, `Phenomenon` (solar system/eclipses/redshift/gravitational lens/spacetime) |
 | **Earth** | `./earth` | ~0.8k tok | `EarthLayer`, `Tectonics`, `Weather`, `Terrain` |
-| **Quantum** | `./quantum` | ~0.8k tok | `QuantumGate` (10 gates), `BlochSphere`, `QubitState`, `Feynman` (QED/annihilation/beta decay/Compton) |
-| **Engineering** | `./engineering` | ~0.9k tok | `ControlBlock` (PID/Bode/step response), `SignalProc` (FFT/filters/QAM/antenna), `Mechanical`, `Energy` |
+| **Quantum** | `./quantum` | ~0.8k tok | Multi-port `QuantumGate` (10 gates, vertical/horizontal adaptive), `BlochSphere`, `QubitState`, `Feynman` (QED/annihilation/beta decay/Compton) |
+| **Engineering** | `./engineering` | ~0.9k tok | Ported `ControlBlock` (PID/sum/Bode/step response), `SignalProc` (FFT/filters/QAM/antenna), `Mechanical`, `Energy` |
 
 ---
 
-## Export SVG / PNG
+## Export Complete SVG / High-DPI PNG
 
 ```ts
 import {serializeFigureSvg, exportFigureSvg, exportFigurePng} from '@confocal/open-scientific-ui/core';
 
+// Automatically includes figure title, active theme colors, and bottom color legend
 const svgString = serializeFigureSvg(svgElement);
 const svgBlob = exportFigureSvg(svgElement);
 const pngBlob = await exportFigurePng(svgElement, 2); // 2× Retina PNG

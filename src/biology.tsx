@@ -1078,9 +1078,9 @@ const PhyloTree = defineFigurePart(
 const EcoPyramid = defineFigurePart(
   'EcoPyramid',
   'Ecological trophic energy pyramid with optional tier labels (bottom to top).',
-  z.object({label, levels: z.array(z.string()).optional()}),
-  ({levels}) => {
-    const tiers = (levels?.length ? levels.slice(0, 4) : ['Producers', 'Primary', 'Secondary', 'Apex']).slice().reverse();
+  z.object({label, tiers: z.array(z.string()).optional()}),
+  ({tiers: rawTiers}) => {
+    const tiers = (rawTiers?.length ? rawTiers.slice(0, 4) : ['Producers', 'Primary', 'Secondary', 'Apex']).slice().reverse();
     const n = tiers.length;
     const colors = [coral, gold, teal, '#3c9c62'].slice(4 - n);
     const fills = ['#fceae5', '#fef4de', '#dff3f2', '#dff2e6'].slice(4 - n);
@@ -1101,6 +1101,7 @@ const EcoPyramid = defineFigurePart(
       })}
     </g>);
   },
+  {aliases: {levels: 'tiers'}},
 );
 
 const divisionPhase = z.enum([

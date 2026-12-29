@@ -3,57 +3,80 @@ import {
   type CSSProperties, type PointerEvent, type WheelEvent,
 } from 'react';
 import {
-  ink, toneColors,
-  type CompartmentShape, type ConnectorTone, type Direction, type FigurePart, type SceneNode,
+  ink, resolveToneHex, themePalettes, toneColors,
+  type CompartmentShape, type ConnectorTone, type Direction, type FigurePart, type FigureTheme, type SceneNode,
 } from './parts.js';
 import {position, scene} from './scene.js';
-import {font, typeset} from './text.js';
+import {font, type TextBlock} from './text.js';
+import {exportFigurePng, exportFigureSvg} from './export.js';
 
-function Caption({block, x, y, color = ink}: {
-  block: ReturnType<typeof typeset>; x: number; y: number; color?: string;
+export function Caption({block, x, y, color = ink}: {
+  block: TextBlock; x: number; y: number; color?: string;
 }) {
   if (!block.lines.length) return null;
   return <text textAnchor="middle" fill={color} fontSize={block.size} fontWeight={600}>
-    {block.lines.map((line, i) => <tspan key={i} x={x} y={y + i * block.advance + block.size}>{line}</tspan>)}
+    {block.richLines.map((spans, i) => {
+      const baseY = y + i * block.advance + block.size;
+      if (spans.length <= 1 && !spans[0]?.script) {
+        return <tspan key={i} x={x} y={baseY}>{block.lines[i]}</tspan>;
+      }
+      let prevOff = 0;
+      return spans.map((sp, sIdx) => {
+        const off = sp.script === 'sub'
+          ? Math.round(block.size * 0.28 * 10) / 10
+          : sp.script === 'sup'
+            ? -Math.round(block.size * 0.34 * 10) / 10
+            : 0;
+        const subFont = sp.script ? Math.round(block.size * 0.74 * 10) / 10 : undefined;
+        if (sIdx === 0) {
+          prevOff = off;
+          return <tspan key={`${i}:0`} x={x} y={baseY + off} fontSize={subFont}>{sp.text}</tspan>;
+        }
+        const delta = Math.round((off - prevOff) * 10) / 10;
+        prevOff = off;
+        return <tspan key={`${i}:${sIdx}`} dy={delta || undefined} fontSize={subFont}>{sp.text}</tspan>;
+      });
+    })}
   </text>;
 }
 
-function RegionChrome({x, y, w, h, color, shape, depth}: {
-  x: number; y: number; w: number; h: number; color: string; shape: CompartmentShape; depth: number;
+export function RegionChrome({x, y, w, h, color, shape, depth, dark = false}: {
+  x: number; y: number; w: number; h: number; color: string; shape: CompartmentShape; depth: number; dark?: boolean;
 }) {
   const left = x - w / 2, top = y - h / 2;
+  const alphaBoost = dark ? 1.55 : 1;
   if (shape === 'cell') {
     const rx = Math.min(68, Math.min(w, h) * 0.24);
     const innerRx = Math.max(12, rx - 5);
     return <>
       <rect x={left} y={top} width={w} height={h} rx={rx}
-        fill={color} fillOpacity={0.075} stroke={color} strokeOpacity={0.72} strokeWidth={2.5}/>
+        fill={color} fillOpacity={0.075 * alphaBoost} stroke={color} strokeOpacity={0.76} strokeWidth={2.5}/>
       <rect x={left + 5} y={top + 5} width={Math.max(0, w - 10)} height={Math.max(0, h - 10)} rx={innerRx}
-        fill="none" stroke={color} strokeOpacity={0.38} strokeWidth={1.3}/>
+        fill="none" stroke={color} strokeOpacity={0.42} strokeWidth={1.3}/>
     </>;
   }
   if (shape === 'nucleus' || shape === 'vesicle') {
     const rx = Math.min(w / 2, h / 2, Math.max(38, Math.min(w, h) * (shape === 'nucleus' ? 0.42 : 0.46)));
     return <rect x={left} y={top} width={w} height={h} rx={rx}
-      fill={color} fillOpacity={shape === 'nucleus' ? 0.11 : 0.08}
-      stroke={color} strokeOpacity={0.68} strokeWidth={1.8}
+      fill={color} fillOpacity={(shape === 'nucleus' ? 0.11 : 0.08) * alphaBoost}
+      stroke={color} strokeOpacity={0.72} strokeWidth={1.8}
       strokeDasharray={shape === 'nucleus' ? '6 4' : '4 3'}/>;
   }
   return <rect x={left} y={top} width={w} height={h} rx={depth > 0 ? 14 : 18}
-    fill={color} fillOpacity={depth > 0 ? 0.08 : 0.055} stroke={color} strokeOpacity={0.42} strokeWidth={1.5}/>;
+    fill={color} fillOpacity={(depth > 0 ? 0.08 : 0.055) * alphaBoost} stroke={color} strokeOpacity={0.46} strokeWidth={1.5}/>;
 }
 
-type Point = {x: number; y: number};
-function route(points: Point[]) {
+export type Point = {x: number; y: number};
+
+export function route(points: Point[]) {
   if (!points.length) return '';
-  // Smooth bends locally without shortcutting routes through other objects.
   let path = `M${points[0].x} ${points[0].y}`;
   for (let i = 1; i < points.length - 1; i++) {
     const p = points[i];
     const toward = (other: Point) => {
       const dx = other.x - p.x, dy = other.y - p.y;
       const dist = Math.hypot(dx, dy);
-      const k = dist > 0 ? Math.min(.45, 10 / dist) : 0;
+      const k = dist > 0 ? Math.min(0.45, 10 / dist) : 0;
       return `${p.x + k * dx} ${p.y + k * dy}`;
     };
     path += `L${toward(points[i - 1])}Q${p.x} ${p.y} ${toward(points[i + 1])}`;
@@ -62,31 +85,55 @@ function route(points: Point[]) {
   return path + `L${last.x} ${last.y}`;
 }
 
+export function offsetPolyline(points: Point[], offset: number): Point[] {
+  if (points.length < 2) return points;
+  return points.map((p, i) => {
+    const prev = points[Math.max(0, i - 1)];
+    const next = points[Math.min(points.length - 1, i + 1)];
+    const dx = next.x - prev.x, dy = next.y - prev.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len, ny = dx / len;
+    return {x: Number((p.x + nx * offset).toFixed(2)), y: Number((p.y + ny * offset).toFixed(2))};
+  });
+}
+
 type SheetProps = {
   elements: SceneNode[];
   parts: Map<string, FigurePart>;
   direction: Direction;
   title?: string;
-};
-
-const sheetStyle: CSSProperties = {
-  position: 'relative', width: '100%', minWidth: 0, maxWidth: '100%', margin: 0,
-  background: 'var(--sci-bg, white)', color: ink, fontFamily: font, colorScheme: 'light',
-};
-
-const iconBtnStyle: CSSProperties = {
-  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-  width: 30, height: 30, padding: 0, borderRadius: 8,
-  border: '1px solid #d5dfec', background: 'rgba(255,255,255,0.92)',
-  color: ink, cursor: 'pointer', fontSize: 14, fontWeight: 600, lineHeight: 1,
+  theme?: FigureTheme;
+  streaming?: boolean;
 };
 
 function clamp(v: number, min: number, max: number) {
   return Math.max(min, Math.min(max, v));
 }
 
-export function Figure({elements, parts, direction, title}: SheetProps) {
+function triggerDownload(blob: Blob, filename: string) {
+  if (typeof document === 'undefined') return;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function slugifyTitle(title?: string): string {
+  const clean = (title ?? 'scientific-figure')
+    .trim()
+    .replace(/[\\/:*?"<>|]+/g, '')
+    .replace(/\s+/g, '-')
+    .slice(0, 48);
+  return clean || 'scientific-figure';
+}
+
+export function Figure({elements, parts, direction, title, theme = 'textbook', streaming = false}: SheetProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const inlineSvgRef = useRef<SVGSVGElement | null>(null);
   const [width, setWidth] = useState(720);
   const [expanded, setExpanded] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -94,6 +141,10 @@ export function Figure({elements, parts, direction, title}: SheetProps) {
   const pointers = useRef(new Map<number, Point>());
   const gesture = useRef<{dist: number; zoom: number; pan: Point; center: Point} | null>(null);
   const id = 'sci-' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
+
+  const pal = themePalettes[theme] ?? themePalettes.textbook;
+  const isDark = theme === 'dark';
+  const isMono = theme === 'monochrome';
 
   useLayoutEffect(() => {
     const container = ref.current;
@@ -117,14 +168,81 @@ export function Figure({elements, parts, direction, title}: SheetProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [expanded]);
 
-  const data = useMemo(() => scene(elements, parts), [elements, parts]);
+  const data = useMemo(
+    () => scene(elements, parts, {direction, theme, streaming}),
+    [elements, parts, direction, theme, streaming],
+  );
   const layout = useMemo(() => data.nodes.length ? position(data, direction, width) : null, [data, direction, width]);
   const {nodes, edges, regions, keys} = data;
   const usedTones = useMemo(() => [...new Set(edges.map(e => e.tone))] as ConnectorTone[], [edges]);
+
   const accessible = [
     title, ...regions.map(r => r.caption.lines.join('')), ...nodes.map(n => n.label),
     ...edges.map(e => [nodes[e.from].label, e.caption.lines.join(' '), nodes[e.to].label].filter(Boolean).join(' → ')),
   ].filter(Boolean).join(' · ');
+
+  const serializedLegend = useMemo(
+    () => (keys.length ? JSON.stringify(keys.map(k => ({label: k.label, color: resolveToneHex(k.color, theme)}))) : ''),
+    [keys, theme],
+  );
+
+  // Inside dark-mode glyphs, keep base light-mode colors so the SVG dark-invert + hueRotate(180) filter
+  // produces crisp high-contrast dark vector surfaces without white-on-white text collisions.
+  const glyphCssVars = isDark
+    ? {
+        '--sci-ink': themePalettes.textbook.ink,
+        '--sci-slate': themePalettes.textbook.slate,
+        '--sci-teal': themePalettes.textbook.teal,
+        '--sci-blue': themePalettes.textbook.blue,
+        '--sci-violet': themePalettes.textbook.violet,
+        '--sci-coral': themePalettes.textbook.coral,
+        '--sci-gold': themePalettes.textbook.gold,
+      } as CSSProperties
+    : undefined;
+
+  const sheetVars = {
+    '--sci-bg': pal.bg,
+    '--sci-ink': pal.ink,
+    '--sci-slate': pal.slate,
+    '--sci-teal': pal.teal,
+    '--sci-blue': pal.blue,
+    '--sci-violet': pal.violet,
+    '--sci-coral': pal.coral,
+    '--sci-gold': pal.gold,
+  } as CSSProperties;
+
+  const sheetStyle: CSSProperties = {
+    ...sheetVars,
+    position: 'relative',
+    width: '100%',
+    minWidth: 0,
+    maxWidth: '100%',
+    margin: 0,
+    background: pal.bg,
+    color: pal.ink,
+    fontFamily: font,
+    colorScheme: isDark ? 'dark' : 'light',
+  };
+
+  const iconBtnStyle: CSSProperties = {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 30,
+    height: 30,
+    padding: '0 8px',
+    borderRadius: 8,
+    overflow: 'hidden',
+    border: `1px solid ${pal.border}`,
+    background: isDark ? 'rgba(30,41,59,0.92)' : 'rgba(255,255,255,0.92)',
+    color: pal.ink,
+    cursor: 'pointer',
+    fontSize: 12.5,
+    fontWeight: 600,
+    lineHeight: 1,
+    WebkitTapHighlightColor: 'transparent',
+    userSelect: 'none',
+  };
 
   const openModal = () => {
     setZoom(1);
@@ -132,16 +250,45 @@ export function Figure({elements, parts, direction, title}: SheetProps) {
     setExpanded(true);
   };
 
-  const renderSvg = (suffix: string, svgStyle: CSSProperties) => {
+  const onDownloadSvg = () => {
+    if (!inlineSvgRef.current) return;
+    const blob = exportFigureSvg(inlineSvgRef.current, pal.bg);
+    triggerDownload(blob, `${slugifyTitle(title)}.svg`);
+  };
+
+  const onDownloadPng = async () => {
+    if (!inlineSvgRef.current) return;
+    const blob = await exportFigurePng(inlineSvgRef.current, 2, pal.bg);
+    triggerDownload(blob, `${slugifyTitle(title)}.png`);
+  };
+
+  const renderSvg = (suffix: string, svgStyle: CSSProperties, attachRef = false) => {
     if (!layout) return null;
     const prefix = id + suffix;
-    return <svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label={accessible}
-      viewBox={`0 0 ${layout.width} ${layout.height}`} width={layout.width} height={layout.height}
+    return <svg
+      ref={attachRef ? inlineSvgRef : undefined}
+      xmlns="http://www.w3.org/2000/svg"
+      role="img"
+      aria-label={accessible}
+      data-sci-title={title ?? ''}
+      data-sci-theme={theme}
+      data-sci-legend={serializedLegend || undefined}
+      viewBox={`0 0 ${layout.width} ${layout.height}`}
+      width={layout.width}
+      height={layout.height}
       style={svgStyle}>
       <title>{accessible}</title>
       <defs>
+        {isDark && <filter id={`${prefix}-dark-glyph`} colorInterpolationFilters="sRGB">
+          <feColorMatrix type="matrix" values="-1 0 0 0 1  0 -1 0 0 1  0 0 -1 0 1  0 0 0 1 0"/>
+          <feColorMatrix type="hueRotate" values="180"/>
+          <feColorMatrix type="matrix" values="0.88 0 0 0 0.09  0 0.86 0 0 0.13  0 0 0.82 0 0.20  0 0 0 1 0"/>
+        </filter>}
+        {isMono && <filter id={`${prefix}-mono-glyph`} colorInterpolationFilters="sRGB">
+          <feColorMatrix type="saturate" values="0"/>
+        </filter>}
         {usedTones.map(tone => {
-          const color = toneColors[tone];
+          const color = resolveToneHex(tone, theme);
           return <Fragment key={tone}>
             <marker id={`${prefix}-arrow-${tone}`} viewBox="0 0 10 10" refX={9} refY={5} markerWidth={8} markerHeight={8}
               markerUnits="userSpaceOnUse" orient="auto-start-reverse">
@@ -151,49 +298,74 @@ export function Figure({elements, parts, direction, title}: SheetProps) {
               markerUnits="userSpaceOnUse" orient="auto">
               <path d="M8 0V14" stroke={color} strokeWidth={2.4}/>
             </marker>
+            <marker id={`${prefix}-harpoon-${tone}`} viewBox="0 0 10 10" refX={9} refY={5.4} markerWidth={8.5} markerHeight={8.5}
+              markerUnits="userSpaceOnUse" orient="auto">
+              <path d="M0 5.6H10L2.2 0.6L3.6 5.6Z" fill={color}/>
+            </marker>
           </Fragment>;
         })}
       </defs>
       {regions.map(({caption, tone, shape, depth}, i) => {
         const {x, y, width: w, height: h} = layout.regions[i];
-        const color = toneColors[tone];
+        const color = resolveToneHex(tone, theme);
         const captionOffsetY = shape === 'cell' ? 12 : shape === 'nucleus' ? 10 : 6;
         return <g key={i}>
-          <RegionChrome x={x} y={y} w={w} h={h} color={color} shape={shape} depth={depth}/>
+          <RegionChrome x={x} y={y} w={w} h={h} color={color} shape={shape} depth={depth} dark={isDark}/>
           <Caption x={x} y={y - h / 2 + captionOffsetY} block={caption} color={color}/>
         </g>;
       })}
       {edges.map(({kind, tone}, i) => {
         const {points} = layout.edges[i];
-        const color = toneColors[tone];
-        return <path key={i} d={route(points)} fill="none" stroke={color} strokeWidth={1.8}
+        const color = resolveToneHex(tone, theme);
+        if (kind === 'equilibrium') {
+          const upper = offsetPolyline(points, -2.3);
+          const lower = offsetPolyline(points, 2.3).slice().reverse();
+          return <g key={i}>
+            <path d={route(upper)} fill="none" stroke={color} strokeWidth={1.65}
+              strokeLinejoin="round" markerEnd={`url(#${prefix}-harpoon-${tone})`}/>
+            <path d={route(lower)} fill="none" stroke={color} strokeWidth={1.65}
+              strokeLinejoin="round" markerEnd={`url(#${prefix}-harpoon-${tone})`}/>
+          </g>;
+        }
+        return <path key={i} d={route(points)} fill="none" stroke={color} strokeWidth={theme === 'journal' ? 1.65 : 1.8}
           strokeLinejoin="round" strokeDasharray={kind === 'dashed' ? '5 3.5' : undefined}
           markerStart={kind === 'both' ? `url(#${prefix}-arrow-${tone})` : undefined}
           markerEnd={kind === 'line' ? undefined : `url(#${prefix}-${kind === 'inhibit' ? 'stop' : 'arrow'}-${tone})`}/>;
       })}
-      {edges.map(({caption, tone, width: w, height: h}, i) => {
-        if (!caption.height) return null;
+      {edges.map(({caption, subCaption, tone, width: w, height: h}, i) => {
+        if (!caption.height && !subCaption.height) return null;
         const {x, y} = layout.edges[i];
+        const color = resolveToneHex(tone, theme);
+        const totalTextH = caption.height + (caption.height && subCaption.height ? 3 : 0) + subCaption.height;
+        const startY = y - totalTextH / 2;
         return <g key={i}>
-          <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={5} fill="white" fillOpacity={0.92}/>
-          <Caption x={x} y={y - caption.height / 2} block={caption} color={toneColors[tone]}/>
+          <rect x={x - w / 2} y={y - h / 2} width={w} height={h} rx={5}
+            fill={pal.pillBg} fillOpacity={0.92}
+            stroke={isDark ? pal.border : undefined} strokeOpacity={isDark ? 0.5 : undefined} strokeWidth={isDark ? 0.8 : undefined}/>
+          {caption.height > 0 && <Caption x={x} y={startY} block={caption} color={color}/>}
+          {subCaption.height > 0 && <Caption x={x} y={startY + caption.height + (caption.height ? 3 : 0)} block={subCaption} color={pal.slate}/>}
         </g>;
       })}
       {nodes.map(({key, art, artScale, scaledW, scaledH, caption, padBox, gap}, i) => {
         const box = layout.nodes[i];
         const inset = box.topInset ?? 0;
         const top = box.y - box.height / 2 + inset + padBox / 2;
+        const glyphFilter = isDark
+          ? `url(#${prefix}-dark-glyph)`
+          : isMono
+            ? `url(#${prefix}-mono-glyph)`
+            : undefined;
         return <g key={key}>
-          <g transform={`translate(${box.x - scaledW / 2} ${top})${artScale !== 1 ? ` scale(${artScale})` : ''}`}>
+          <g transform={`translate(${box.x - scaledW / 2} ${top})${artScale !== 1 ? ` scale(${artScale})` : ''}`}
+            filter={glyphFilter} style={glyphCssVars}>
             {art.content}
           </g>
-          <Caption x={box.x} y={top + scaledH + gap} block={caption}/>
+          <Caption x={box.x} y={top + scaledH + gap} block={caption} color={pal.ink}/>
         </g>;
       })}
     </svg>;
   };
 
-  // Always fit 100% inside the container so diagrams are never clipped off-screen; tap or use ⤢ for fullscreen pinch-zoom.
   const inlineSvgStyle: CSSProperties = {
     display: 'block', margin: 'auto', width: '100%', maxWidth: layout?.width, height: 'auto', fontFamily: font,
   };
@@ -244,19 +416,19 @@ export function Figure({elements, parts, direction, title}: SheetProps) {
   };
 
   return <figure style={sheetStyle}>
-    <div style={{display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, padding: title ? '10px 10px 2px 12px' : '6px 8px 0'}}>
+    <div style={{display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, minHeight: 36, padding: title ? '10px 10px 2px 12px' : '6px 8px 0'}}>
       {title
         ? <figcaption style={{fontSize: width < 480 ? 14.5 : 16, fontWeight: 650, lineHeight: 1.4, overflowWrap: 'anywhere', flex: 1, minWidth: 0}}>{title}</figcaption>
         : <span/>}
-      {layout && <button type="button" onClick={openModal} aria-label="Expand figure" title="Expand" style={{...iconBtnStyle, flexShrink: 0}}>⤢</button>}
+      {layout && <button type="button" onClick={openModal} aria-label="Expand figure" title="Expand" style={{...iconBtnStyle, width: 30, padding: 0, fontSize: 14, flexShrink: 0}}>⤢</button>}
     </div>
     <div ref={ref} onClick={layout && layout.width > width * 1.25 ? openModal : undefined}
       style={{width: '100%', overflow: 'hidden', cursor: layout && layout.width > width * 1.25 ? 'zoom-in' : undefined}}>
-      {renderSvg('', inlineSvgStyle)}
+      {renderSvg('', inlineSvgStyle, true)}
     </div>
     {keys.length > 0 && <div style={{display: 'flex', flexWrap: 'wrap', gap: '6px 16px', padding: '8px 12px 12px'}}>
       {keys.map(({label, color}, i) => {
-        const resolved = toneColors[color as ConnectorTone] ?? color;
+        const resolved = toneColors[color as ConnectorTone] ? resolveToneHex(color, theme) : color;
         return <span key={i} style={{fontSize: width < 480 ? 12.5 : 13.5, overflowWrap: 'anywhere'}}>
           <span style={{display: 'inline-block', width: 10, height: 10, marginInlineEnd: 6, borderRadius: 5, backgroundColor: resolved}}/>
           {label}
@@ -267,17 +439,19 @@ export function Figure({elements, parts, direction, title}: SheetProps) {
       onClick={() => setExpanded(false)}
       style={{position: 'fixed', inset: 0, zIndex: 9999, background: 'rgba(15,23,42,0.82)', backdropFilter: 'blur(4px)', display: 'flex', flexDirection: 'column'}}>
       <div onClick={e => e.stopPropagation()}
-        style={{display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 14px', background: 'rgba(255,255,255,0.96)', borderBottom: '1px solid #d5dfec'}}>
-        <span style={{fontSize: 14, fontWeight: 650, color: ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}>{title || ''}</span>
+        style={{display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 50, padding: '10px 14px', background: isDark ? 'rgba(15,23,42,0.96)' : 'rgba(255,255,255,0.96)', borderBottom: `1px solid ${pal.border}`}}>
+        <span style={{fontSize: 14, fontWeight: 650, color: pal.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'}}>{title || ''}</span>
         <div style={{display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0}}>
-          <button type="button" aria-label="Zoom out" style={iconBtnStyle} onClick={() => setZoom(z => clamp(Number((z - 0.25).toFixed(2)), 0.5, 4))}>−</button>
-          <button type="button" aria-label="Reset zoom" style={{...iconBtnStyle, width: 'auto', padding: '0 8px', fontSize: 12}} onClick={() => { setZoom(1); setPan({x: 0, y: 0}); }}>{Math.round(zoom * 100)}%</button>
-          <button type="button" aria-label="Zoom in" style={iconBtnStyle} onClick={() => setZoom(z => clamp(Number((z + 0.25).toFixed(2)), 0.5, 4))}>+</button>
-          <button type="button" aria-label="Close" style={iconBtnStyle} onClick={() => setExpanded(false)}>×</button>
+          <button type="button" aria-label="Download SVG" style={iconBtnStyle} onClick={onDownloadSvg}>SVG</button>
+          <button type="button" aria-label="Download PNG" style={iconBtnStyle} onClick={onDownloadPng}>PNG</button>
+          <button type="button" aria-label="Zoom out" style={{...iconBtnStyle, width: 30, padding: 0, fontSize: 14}} onClick={() => setZoom(z => clamp(Number((z - 0.25).toFixed(2)), 0.5, 4))}>−</button>
+          <button type="button" aria-label="Reset zoom" style={{...iconBtnStyle, minWidth: 50, fontSize: 12}} onClick={() => { setZoom(1); setPan({x: 0, y: 0}); }}>{Math.round(zoom * 100)}%</button>
+          <button type="button" aria-label="Zoom in" style={{...iconBtnStyle, width: 30, padding: 0, fontSize: 14}} onClick={() => setZoom(z => clamp(Number((z + 0.25).toFixed(2)), 0.5, 4))}>+</button>
+          <button type="button" aria-label="Close" style={{...iconBtnStyle, width: 30, padding: 0, fontSize: 15}} onClick={() => setExpanded(false)}>×</button>
         </div>
       </div>
       <div onClick={e => e.stopPropagation()} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onWheel={onWheel}
-        style={{flex: 1, overflow: 'hidden', touchAction: 'none', cursor: 'grab', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#ffffff'}}>
+        style={{flex: 1, overflow: 'hidden', touchAction: 'none', cursor: 'grab', display: 'flex', alignItems: 'center', justifyContent: 'center', background: pal.bg}}>
         <div style={{transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center center', padding: 16}}>
           {renderSvg('-modal', {display: 'block', maxWidth: '94vw', maxHeight: '84vh', width: layout.width, height: 'auto', fontFamily: font})}
         </div>

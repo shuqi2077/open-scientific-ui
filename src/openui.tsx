@@ -5,7 +5,7 @@ import {
 import {z} from 'zod/v4';
 import {
   compartmentProps, connectorProps, directiveSpecs, legendProps, placeProps,
-  type FigurePart, type SceneNode,
+  type FigurePart, type FigureTheme, type SceneNode,
 } from './parts.js';
 import {Figure} from './Figure.js';
 import {createPartMap, domainCatalog, loadDomains, type Domain} from './core.js';
@@ -107,15 +107,14 @@ export function buildScientificKit(selectedParts: readonly FigurePart[] = []): S
     }));
   }
 
-  // References keep the SDK's positional parameters, streaming parser and spec
-  // generation in sync. Only the loaded parts appear in the union.
   const figure = defineComponent({
     name: 'ScientificFigure',
-    description: 'Auto-layout scientific diagram. Include every drawn part in items (or as element refs in Compartment/Place). direction: auto, LR, TB, or cycle; use Place(target, col, row) for 2D scenes.',
+    description: 'Auto-layout scientific diagram. Include every drawn part in items (or as element refs in Compartment/Place). direction: auto, LR, TB, BT, or cycle; use Place(target, col, row) for 2D scenes.',
     props: z.object({
       items: z.array(z.union(records.map(record => record.ref))),
       title: z.string().optional(),
-      direction: z.enum(['auto', 'LR', 'TB', 'cycle']).optional(),
+      direction: z.enum(['auto', 'LR', 'TB', 'BT', 'cycle']).optional(),
+      theme: z.enum(['textbook', 'journal', 'monochrome', 'dark']).optional(),
     }),
     component: function ScientificFigureView({props, bindSource}) {
       const streaming = useIsStreaming();
@@ -126,7 +125,14 @@ export function buildScientificKit(selectedParts: readonly FigurePart[] = []): S
         if (node) elements.push(node);
       }
       return <div {...bindSource?.()} style={{width: '100%', minWidth: 0}}>
-        <Figure elements={elements} parts={partMap} direction={props.direction ?? 'auto'} title={props.title}/>
+        <Figure
+          elements={elements}
+          parts={partMap}
+          direction={props.direction ?? 'auto'}
+          title={props.title}
+          theme={(props.theme as FigureTheme | undefined) ?? 'textbook'}
+          streaming={streaming}
+        />
       </div>;
     },
   });

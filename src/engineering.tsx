@@ -16,7 +16,13 @@ const ControlBlock = defineFigurePart(
           <path d="M-16 -16L16 16M16 -16L-16 16" stroke="#b6c3d5" strokeWidth={1.3}/>
           <text x={-13} y={4} textAnchor="middle" fontSize={13} fontWeight={700} fill={teal}>+</text>
           <text x={0} y={18} textAnchor="middle" fontSize={14} fontWeight={700} fill={coral}>−</text>
-        </g>);
+        </g>, {
+          in: {x: 15, y: 39, side: 'left'},
+          plus: {x: 15, y: 39, side: 'left'},
+          minus: {x: 39, y: 63, side: 'bottom'},
+          feedback: {x: 39, y: 63, side: 'bottom'},
+          out: {x: 63, y: 39, side: 'right'},
+        });
       case 'plant':
         return glyph(108, 68, <g>
           <rect x={12} y={12} width={84} height={44} rx={8} fill="#eef4ff" stroke={blue} strokeWidth={2.2}/>

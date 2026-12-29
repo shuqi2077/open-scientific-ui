@@ -253,15 +253,16 @@ const Mechanics = defineFigurePart(
 
 const EnergyLevel = defineFigurePart(
   'EnergyLevel',
-  'Quantum energy-level ladder (2-6 levels) with photon transition.',
+  'Quantum energy-level ladder (2-6 levels) with photon transition (optional fromLevel, toLevel).',
   z.object({
     label,
     levels: z.number().int().min(2).max(6).optional(),
     transition: z.enum(['emit', 'absorb', 'none']).optional(),
+    fromLevel: z.number().int().min(1).max(6).optional(),
+    toLevel: z.number().int().min(1).max(6).optional(),
   }),
-  ({levels = 4, transition = 'emit'}) => {
+  ({levels = 4, transition = 'emit', fromLevel, toLevel}) => {
     const count = Math.max(2, Math.min(6, levels));
-    // Hydrogen-like upper compression with guaranteed >=13px spacing so n=1..6 labels never overlap
     const raw = Array.from({length: count}, (_, i) => {
       const n = i + 1;
       const frac = (1 - 1 / Math.pow(n, 1.2)) / (1 - 1 / Math.pow(count, 1.2));
@@ -273,18 +274,23 @@ const EnergyLevel = defineFigurePart(
     }
     const shift = ys[ys.length - 1] < 14 ? 14 - ys[ys.length - 1] : 0;
     const levelsY = ys.map(y => y + shift);
-    const yLow = levelsY[0], yHigh = levelsY[Math.min(count - 1, 2)];
+    const lowIdx = Math.max(0, Math.min(count - 2, Math.min(fromLevel ?? 1, toLevel ?? 3) - 1));
+    const highIdx = Math.max(lowIdx + 1, Math.min(count - 1, Math.max(fromLevel ?? 1, toLevel ?? Math.min(count, 3)) - 1));
+    const yLow = levelsY[lowIdx], yHigh = levelsY[highIdx];
+    const resolvedDir = fromLevel != null && toLevel != null && fromLevel !== toLevel
+      ? (fromLevel > toLevel ? 'emit' : 'absorb')
+      : transition;
     return glyph(136, 102, <g>
       {levelsY.map((y, i) => <g key={i}>
         <line x1={26} y1={y} x2={96} y2={y} stroke={blue} strokeWidth={2.2} strokeLinecap="round"/>
         <text x={20} y={y + 4} textAnchor="end" fontSize={10.5} fontWeight={600} fill={ink}>n={i + 1}</text>
       </g>)}
-      {transition !== 'none' && <g>
-        <line x1={62} y1={transition === 'emit' ? yHigh + 2 : yLow - 2}
-          x2={62} y2={transition === 'emit' ? yLow - 6 : yHigh + 6}
-          stroke={transition === 'emit' ? coral : teal} strokeWidth={2.2}/>
-        <path d={transition === 'emit' ? `M57 ${yLow - 9}L62 ${yLow - 2}L67 ${yLow - 9}Z` : `M57 ${yHigh + 9}L62 ${yHigh + 2}L67 ${yHigh + 9}Z`}
-          fill={transition === 'emit' ? coral : teal}/>
+      {resolvedDir !== 'none' && <g>
+        <line x1={62} y1={resolvedDir === 'emit' ? yHigh + 2 : yLow - 2}
+          x2={62} y2={resolvedDir === 'emit' ? yLow - 6 : yHigh + 6}
+          stroke={resolvedDir === 'emit' ? coral : teal} strokeWidth={2.2}/>
+        <path d={resolvedDir === 'emit' ? `M57 ${yLow - 9}L62 ${yLow - 2}L67 ${yLow - 9}Z` : `M57 ${yHigh + 9}L62 ${yHigh + 2}L67 ${yHigh + 9}Z`}
+          fill={resolvedDir === 'emit' ? coral : teal}/>
         {/* Photon wave */}
         <path d={`M70 ${(yLow + yHigh) / 2}q5-6 10 0t10 0t10 0`}
           fill="none" stroke={gold} strokeWidth={2} strokeLinecap="round"/>

@@ -1,9 +1,20 @@
 import {useEffect, useState} from 'react';
 import {z} from 'zod/v4';
-import {blue, coral, defineFigurePart, glyph, gold, ink, label, svgImage, teal, violet} from './parts.js';
-import {depict, peekDepiction} from './depiction.js';
+import {blue, coral, defineFigurePart, glyph, gold, ink, label, svgImage, teal, violet, type FigureTheme} from './parts.js';
+import {depict, peekDepiction, styleDepictionSvg} from './depiction.js';
 
-function Structure({smiles}: {smiles: string}) {
+function renderDepictionContent(svg: string | undefined, smiles: string, theme: FigureTheme) {
+  if (svg === undefined) return null;
+  if (svg) return svgImage(styleDepictionSvg(svg, theme), 216, 136);
+  // An unparseable structure must never be replaced by a different molecule.
+  const lines = smiles.match(/.{1,24}/gu) ?? [];
+  return <svg width={216} height={136} viewBox={`0 0 216 ${Math.max(1, lines.length) * 18}`}>
+    {lines.map((line, i) => <text key={i} x={108} y={i * 18 + 14} textAnchor="middle"
+      fontFamily="monospace" fontSize={13} fill={ink}>{line}</text>)}
+  </svg>;
+}
+
+function Structure({smiles, theme}: {smiles: string; theme: FigureTheme}) {
   const [svg, setSvg] = useState<string | undefined>(() => peekDepiction(smiles));
   useEffect(() => {
     const cached = peekDepiction(smiles);
@@ -15,19 +26,18 @@ function Structure({smiles}: {smiles: string}) {
     depict(smiles).then(result => { if (active) setSvg(result); }, () => { if (active) setSvg(''); });
     return () => { active = false; };
   }, [smiles]);
-  if (svg === undefined) return null;
-  if (svg) return svgImage(svg, 216, 136);
-  // An unparseable structure must never be replaced by a different molecule.
-  const lines = smiles.match(/.{1,24}/gu) ?? [];
-  return <svg width={216} height={136} viewBox={`0 0 216 ${Math.max(1, lines.length) * 18}`}>
-    {lines.map((line, i) => <text key={i} x={108} y={i * 18 + 14} textAnchor="middle"
-      fontFamily="monospace" fontSize={13} fill={ink}>{line}</text>)}
-  </svg>;
+  return renderDepictionContent(svg, smiles, theme);
 }
 
 const Molecule = defineFigurePart('Molecule', '2D chemical structure from SMILES.',
   z.object({label, smiles: z.string().min(1)}),
-  ({smiles}) => glyph(216, 136, <Structure key={smiles} smiles={smiles}/>));
+  ({smiles}, ctx) => {
+    const cached = peekDepiction(smiles);
+    if (cached !== undefined) {
+      return glyph(216, 136, renderDepictionContent(cached, smiles, ctx.theme));
+    }
+    return glyph(216, 136, <Structure key={smiles} smiles={smiles} theme={ctx.theme}/>);
+  });
 
 type Token = {text: string; sub: boolean};
 
@@ -57,11 +67,20 @@ const Formula = defineFigurePart(
     const suffix = charge ? (Math.abs(charge) === 1 ? '' : Math.abs(charge)) + (charge > 0 ? '+' : '−') : '';
     const charWidth = tokens.reduce((sum, t) => sum + t.text.length * (t.sub ? 12 : 18), 0) + suffix.length * 13;
     const width = Math.max(48, Math.ceil(charWidth) + 20);
+    const allSpans: {text: string; off: number; size?: number}[] = tokens.map(t =>
+      t.sub ? {text: t.text, off: 7, size: 17} : {text: t.text, off: 0});
+    if (suffix) allSpans.push({text: suffix, off: -9, size: 16});
+    let prevOff = 0;
     return glyph(width, 64, <text x={width / 2} y={40} textAnchor="middle" fill={ink} fontSize={26} fontWeight={600}>
-      {tokens.map((t, i) => t.sub
-        ? <tspan key={i} baselineShift="sub" fontSize={17}>{t.text}</tspan>
-        : <tspan key={i}>{t.text}</tspan>)}
-      {suffix && <tspan baselineShift="super" fontSize={16}>{suffix}</tspan>}
+      {allSpans.map((sp, i) => {
+        if (i === 0) {
+          prevOff = sp.off;
+          return <tspan key={0} y={40 + sp.off} fontSize={sp.size}>{sp.text}</tspan>;
+        }
+        const delta = sp.off - prevOff;
+        prevOff = sp.off;
+        return <tspan key={i} dy={delta || undefined} fontSize={sp.size}>{sp.text}</tspan>;
+      })}
     </text>);
   },
 );
@@ -158,9 +177,35 @@ const Orbital = defineFigurePart(
 
 const ReactionEnergy = defineFigurePart(
   'ReactionEnergy',
-  'Reaction energy profile (Ea, ΔH).',
-  z.object({label, kind: z.enum(['exothermic', 'endothermic', 'catalyzed']).optional()}),
-  ({kind = 'exothermic'}) => {
+  'Reaction energy profile (Ea, ΔH; optional multi-step relative energy levels array).',
+  z.object({
+    label,
+    kind: z.enum(['exothermic', 'endothermic', 'catalyzed']).optional(),
+    steps: z.array(z.number()).optional(),
+  }),
+  ({kind = 'exothermic', steps}) => {
+    if (steps && steps.length >= 3) {
+      const minE = Math.min(...steps), maxE = Math.max(...steps);
+      const span = maxE - minE || 1;
+      const toY = (v: number) => 86 - ((v - minE) / span) * 68;
+      const pts = steps.map((v, i) => ({
+        x: 30 + (i / (steps.length - 1)) * 134,
+        y: toY(v),
+      }));
+      let d = `M22 ${pts[0].y.toFixed(1)}H${pts[0].x.toFixed(1)}`;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1];
+        const mx = ((a.x + b.x) / 2).toFixed(1);
+        d += `C${mx} ${a.y.toFixed(1)} ${mx} ${b.y.toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
+      }
+      d += `H172`;
+      return glyph(184, 114, <g>
+        <path d="M22 10V98H174m-6-3.5 6 3.5-6 3.5M18.5 16 22 10 25.5 16" fill="none" stroke="#8194ad" strokeWidth={1.5}/>
+        <text x={11} y={18} fontSize={11} fontWeight={600} fill="#506583">E</text>
+        <line x1={22} y1={pts[0].y} x2={170} y2={pts[0].y} stroke="#b6c3d5" strokeWidth={1.1} strokeDasharray="3 3"/>
+        <path d={d} fill="none" stroke={blue} strokeWidth={2.5} strokeLinecap="round"/>
+      </g>);
+    }
     const endo = kind === 'endothermic';
     const startY = endo ? 80 : 54;
     const endY = endo ? 48 : 84;

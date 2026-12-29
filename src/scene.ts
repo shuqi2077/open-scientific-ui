@@ -1,12 +1,27 @@
 import type {z} from 'zod/v4';
 import {
-  compartmentProps, connectorProps, legendProps, placeProps,
-  type CompartmentShape, type CompartmentTone, type ConnectorTone, type Direction, type FigurePart, type Glyph, type SceneNode,
+  coercePartProps, compartmentProps, connectorProps, fallbackGlyph, legendProps, placeProps,
+  type CompartmentShape, type CompartmentTone, type ConnectorTone, type Direction,
+  type FigurePart, type FigureTheme, type FlowAxis, type Glyph, type GlyphPort, type SceneNode,
 } from './parts.js';
 import {typeset} from './text.js';
 import {arrange} from './graph.js';
 
-type Item = {key: string; label: string; statement?: string; art: Glyph};
+type RawItem = {
+  key: string;
+  type: string;
+  label: string;
+  statement?: string;
+  props: Record<string, unknown>;
+};
+
+type Item = {
+  key: string;
+  label: string;
+  statement?: string;
+  art: Glyph;
+};
+
 type RawRegion = {
   label: string;
   members: string[];
@@ -46,43 +61,87 @@ function createsCycle(parents: number[], child: number, candidateParent: number)
   return false;
 }
 
-export function scene(elements: SceneNode[], parts: Map<string, FigurePart>) {
-  const items: Item[] = [], links: Link[] = [], rawGroups: RawRegion[] = [], places: Placement[] = [], keys: Key[] = [];
+function resolvePartCaseInsensitive(parts: Map<string, FigurePart>, rawType: string): FigurePart | undefined {
+  const exact = parts.get(rawType);
+  if (exact) return exact;
+  const norm = rawType.trim().toLowerCase().replace(/[\s_-]+/g, '');
+  for (const [k, part] of parts) {
+    if (k.toLowerCase().replace(/[\s_-]+/g, '') === norm) return part;
+  }
+  return undefined;
+}
+
+export interface SceneOptions {
+  direction?: Direction;
+  theme?: FigureTheme;
+  streaming?: boolean;
+}
+
+export function scene(
+  elements: SceneNode[],
+  parts: Map<string, FigurePart>,
+  options: SceneOptions = {},
+) {
+  const direction = options.direction ?? 'auto';
+  const theme = options.theme ?? 'textbook';
+  const streaming = options.streaming ?? false;
+
+  const rawItems: RawItem[] = [];
+  const links: Link[] = [];
+  const rawGroups: RawRegion[] = [];
+  const places: Placement[] = [];
+  const keys: Key[] = [];
   const seenKeys = new Set<string>();
   const seenGroups = new Set<string>();
 
+  const maybeInlinePlace = (el: SceneNode, ref: string | null) => {
+    if (!ref) return;
+    const rawCol = el.col ?? (typeof el.props?.col === 'number' ? el.props.col : undefined);
+    const rawRow = el.row ?? (typeof el.props?.row === 'number' ? el.props.row : undefined);
+    if (typeof rawCol === 'number' && typeof rawRow === 'number' && Number.isFinite(rawCol) && Number.isFinite(rawRow)) {
+      places.push({target: ref, col: Math.max(0, Math.round(rawCol)), row: Math.max(0, Math.round(rawRow))});
+    }
+  };
+
   const registerElement = (el: SceneNode): string | null => {
-    if (el.type === 'Connector') {
-      const link = connectorProps.safeParse(el.props);
-      if (link.success) links.push(link.data);
+    if (!el || typeof el.type !== 'string') return null;
+    const typeTrimmed = el.type.trim();
+
+    if (typeTrimmed === 'Connector') {
+      const link = coercePartProps(connectorProps, el.props);
+      if (link && link.from && link.to) links.push(link);
       return null;
     }
-    if (el.type === 'Place') {
+    if (typeTrimmed === 'Place') {
       const p = placeProps.safeParse(el.props);
-      if (p.success) {
+      const data = p.success ? p.data : coercePartProps(placeProps, el.props);
+      if (data) {
         let target: string | null = null;
-        if (typeof p.data.target === 'string') {
-          target = p.data.target;
-        } else if (isSceneNode(p.data.target)) {
-          target = registerElement(p.data.target);
+        if (typeof data.target === 'string') {
+          target = data.target;
+        } else if (isSceneNode(data.target)) {
+          target = registerElement(data.target);
         }
-        if (target) places.push({target, col: p.data.col, row: p.data.row});
+        if (target) places.push({target, col: Math.max(0, Math.round(data.col)), row: Math.max(0, Math.round(data.row))});
       }
       return null;
     }
-    if (el.type === 'Legend') {
-      const key = legendProps.safeParse(el.props);
-      if (key.success) keys.push(key.data);
+    if (typeTrimmed === 'Legend') {
+      const key = coercePartProps(legendProps, el.props);
+      if (key && key.label) keys.push(key);
       return null;
     }
-    if (el.type === 'Compartment') {
+    if (typeTrimmed === 'Compartment') {
       const groupKey = el.key ?? el.id ?? '';
-      if (groupKey && seenGroups.has(groupKey)) return el.id ?? (typeof el.props.label === 'string' ? el.props.label : null);
+      if (groupKey && seenGroups.has(groupKey)) {
+        return el.id ?? (typeof el.props?.label === 'string' ? el.props.label : null);
+      }
       const parsed = compartmentProps.safeParse(el.props);
-      if (!parsed.success) return null;
+      const data = parsed.success ? parsed.data : coercePartProps(compartmentProps, el.props);
+      if (!data) return null;
       if (groupKey) seenGroups.add(groupKey);
       const memberRefs: string[] = [];
-      for (const rawMember of parsed.data.members) {
+      for (const rawMember of data.members) {
         if (typeof rawMember === 'string') {
           memberRefs.push(rawMember);
         } else if (isSceneNode(rawMember)) {
@@ -91,28 +150,92 @@ export function scene(elements: SceneNode[], parts: Map<string, FigurePart>) {
         }
       }
       rawGroups.push({
-        label: parsed.data.label,
+        label: data.label,
         members: memberRefs,
-        tone: parsed.data.tone,
-        shape: parsed.data.shape,
+        tone: data.tone,
+        shape: data.shape,
         statement: el.id,
       });
-      return el.id ?? (parsed.data.label || null);
+      return el.id ?? (data.label || null);
     }
-    const art = parts.get(el.type)?.glyph(el.props);
-    if (!art) return null;
-    const key = el.key ?? el.id ?? el.type + ':' + items.length;
-    const itemLabel = typeof el.props.label === 'string' ? el.props.label : '';
+
+    const matchedPart = resolvePartCaseInsensitive(parts, typeTrimmed);
+    if (!matchedPart && streaming) return null;
+
+    const key = el.key ?? el.id ?? typeTrimmed + ':' + rawItems.length;
+    const itemLabel = typeof el.props?.label === 'string'
+      ? el.props.label
+      : (el.props?.label != null ? String(el.props.label) : '');
+    const ref = el.id ?? (itemLabel || key);
+
     if (!seenKeys.has(key)) {
       seenKeys.add(key);
-      items.push({key, statement: el.id, label: itemLabel, art});
+      rawItems.push({
+        key,
+        type: matchedPart ? matchedPart.name : typeTrimmed,
+        statement: el.id,
+        label: itemLabel,
+        props: (el.props && typeof el.props === 'object') ? el.props : {label: itemLabel},
+      });
+      maybeInlinePlace(el, ref);
     }
-    return el.id ?? (itemLabel || null);
+    return ref;
   };
 
   for (const el of elements) {
     registerElement(el);
   }
+
+  const rawItemIndex = lookup(rawItems);
+  const placements = new Map<number, {col: number; row: number}>();
+  for (const p of places) {
+    const idx = rawItemIndex(p.target);
+    if (idx >= 0) placements.set(idx, {col: p.col, row: p.row});
+  }
+
+  // Infer global and per-node flow axis so direction-sensitive glyphs (e.g. TransformerBlock, QuantumGate)
+  // align their internal arrows and wire leads with the actual diagram flow.
+  let globalAxis: FlowAxis =
+    direction === 'TB' ? 'TB'
+      : direction === 'BT' ? 'BT'
+        : direction === 'cycle' ? 'cycle'
+          : 'LR';
+
+  if (direction === 'auto' && placements.size > 0 && links.length > 0) {
+    let down = 0, up = 0, horiz = 0;
+    for (const l of links) {
+      const a = rawItemIndex(l.from), b = rawItemIndex(l.to);
+      const pa = placements.get(a), pb = placements.get(b);
+      if (!pa || !pb) continue;
+      if (pb.row > pa.row && pb.col === pa.col) down++;
+      else if (pb.row < pa.row && pb.col === pa.col) up++;
+      else if (pb.col !== pa.col && pb.row === pa.row) horiz++;
+    }
+    if (up > down && up >= horiz) globalAxis = 'BT';
+    else if (down > horiz) globalAxis = 'TB';
+  }
+
+  const items: Item[] = rawItems.map((raw, idx) => {
+    let localAxis: FlowAxis = globalAxis;
+    const myPlace = placements.get(idx);
+    if (myPlace && direction === 'auto') {
+      let localDown = 0, localUp = 0, localHoriz = 0;
+      for (const l of links) {
+        const a = rawItemIndex(l.from), b = rawItemIndex(l.to);
+        if (a !== idx && b !== idx) continue;
+        const pa = placements.get(a), pb = placements.get(b);
+        if (!pa || !pb) continue;
+        if (pb.row > pa.row) localDown++;
+        else if (pb.row < pa.row) localUp++;
+        if (pb.col !== pa.col && pb.row === pa.row) localHoriz++;
+      }
+      if (localUp > localDown && localUp > localHoriz) localAxis = 'BT';
+      else if (localDown > localUp && localDown >= localHoriz && localDown > 0) localAxis = 'TB';
+    }
+    const part = parts.get(raw.type);
+    const art = part?.glyph(raw.props, {direction: localAxis, theme}) ?? fallbackGlyph(raw.type, raw.label);
+    return {key: raw.key, statement: raw.statement, label: raw.label, art};
+  });
 
   const itemIndex = lookup(items);
   const groupIndex = lookup(rawGroups);
@@ -228,7 +351,6 @@ export function scene(elements: SceneNode[], parts: Map<string, FigurePart>) {
     if (r.parent >= 0) regions[r.parent].children.push(idx);
   });
 
-  // Helper to locate a representative descendant item inside a compartment (for compartment-to-compartment Connectors)
   const regionFirstItem = (rIdx: number): number => {
     const r = regions[rIdx];
     if (!r) return -1;
@@ -239,7 +361,8 @@ export function scene(elements: SceneNode[], parts: Map<string, FigurePart>) {
     }
     return -1;
   };
-  const resolveEndpoint = (ref: string) => {
+
+  const resolveDirectEndpoint = (ref: string) => {
     const itemIdx = itemIndex(ref);
     if (itemIdx >= 0) return {node: itemIdx, region: -1};
     const rawG = groupIndex(ref);
@@ -251,28 +374,45 @@ export function scene(elements: SceneNode[], parts: Map<string, FigurePart>) {
     return {node: -1, region: -1};
   };
 
-  // Resolve explicit 2D placements (Place directives)
-  const placements = new Map<number, {col: number; row: number}>();
-  for (const p of places) {
-    const idx = itemIndex(p.target);
-    if (idx >= 0) placements.set(idx, {col: p.col, row: p.row});
-  }
+  // Resolve exact endpoint first (preserving labels with colons like "Class I: dsDNA"),
+  // then fall back to "nodeId:portName" shorthand.
+  const resolveEndpointWithPort = (ref: string, explicitPort?: string) => {
+    const direct = resolveDirectEndpoint(ref);
+    if (direct.node >= 0) return {...direct, port: explicitPort};
+    const colon = ref.lastIndexOf(':');
+    if (colon > 0) {
+      const base = ref.slice(0, colon).trim();
+      const suffix = ref.slice(colon + 1).trim();
+      const baseRes = resolveDirectEndpoint(base);
+      if (baseRes.node >= 0) {
+        return {...baseRes, port: explicitPort ?? (suffix || undefined)};
+      }
+    }
+    return {node: -1, region: -1, port: explicitPort};
+  };
 
-  // Resolve edges early so TB header-inset deduplication knows which nodes are internal roots.
-  const edges = links.flatMap(({from: a, to: b, label, kind, tone}) => {
-    const src = resolveEndpoint(a), dst = resolveEndpoint(b);
+  // Resolve edges early so TB/BT header-inset deduplication knows which nodes are internal roots.
+  const edges = links.flatMap(({from: a, to: b, label, sublabel, kind, tone, fromPort, toPort}) => {
+    const src = resolveEndpointWithPort(a, fromPort);
+    const dst = resolveEndpointWithPort(b, toPort);
     if (src.node < 0 || dst.node < 0) return [];
-    const caption = typeset(label ?? '', 126, 12);
+    const caption = typeset(label ?? '', 130, 12);
+    const subCaption = typeset(sublabel ?? '', 130, 10.5);
+    const textW = Math.max(caption.width, subCaption.width);
+    const textH = caption.height + (caption.height && subCaption.height ? 3 : 0) + subCaption.height;
     return [{
       from: src.node,
       to: dst.node,
       fromRegion: src.region,
       toRegion: dst.region,
+      fromPort: src.port,
+      toPort: dst.port,
       kind: kind ?? 'arrow',
       tone: (tone ?? 'slate') as ConnectorTone,
       caption,
-      width: caption.width ? caption.width + 12 : 0,
-      height: caption.height ? caption.height + 6 : 0,
+      subCaption,
+      width: textW ? textW + 12 : 0,
+      height: textH ? textH + 6 : 0,
     }];
   });
 
@@ -281,7 +421,6 @@ export function scene(elements: SceneNode[], parts: Map<string, FigurePart>) {
   const artScale = dense ? 0.78 : 1;
   const captionFontSize = dense ? 13 : 14.5;
 
-  // Build ancestor list per item + region descendant membership sets
   const itemAncestors = items.map((_, i) => {
     const list: (typeof regions)[number][] = [];
     let cur = itemOwner[i] >= 0 ? (remap.get(itemOwner[i]) ?? -1) : -1;
@@ -300,8 +439,6 @@ export function scene(elements: SceneNode[], parts: Map<string, FigurePart>) {
     return set;
   });
 
-  // For TB flows: identify nodes inside a region that have an incoming edge from another node
-  // in the same region (so they sit strictly below a predecessor and don't need redundant headerPad).
   const internalNonTop = regions.map((_, rIdx) => {
     const members = regionAllItems[rIdx];
     const hasInternalIn = new Set<number>();
@@ -310,7 +447,6 @@ export function scene(elements: SceneNode[], parts: Map<string, FigurePart>) {
         hasInternalIn.add(e.to);
       }
     }
-    // Only deduplicate if the region still has at least one root node without internal incoming edge.
     const hasRoot = [...members].some(i => !hasInternalIn.has(i));
     return hasRoot ? hasInternalIn : new Set<number>();
   });
@@ -324,6 +460,19 @@ export function scene(elements: SceneNode[], parts: Map<string, FigurePart>) {
     const padBox = dense ? 10 : 14;
     const visualW = Math.max(scaledW, caption.width) + padBox;
     const visualH = scaledH + caption.height + gap + padBox;
+
+    // Precompute scaled ports relative to the glyph's visual center (artCenterX, artCenterY)
+    let scaledPorts: Record<string, {dx: number; dy: number; side?: GlyphPort['side']}> | undefined;
+    if (item.art.ports) {
+      scaledPorts = {};
+      for (const [pName, p] of Object.entries(item.art.ports)) {
+        scaledPorts[pName] = {
+          dx: p.x * artScale - scaledW / 2,
+          dy: p.y * artScale - scaledH / 2,
+          side: p.side,
+        };
+      }
+    }
 
     const ancestors = itemAncestors[i];
     const lrTopInset = ancestors.reduce((sum, r) => sum + r.headerPad, 0);
@@ -344,6 +493,7 @@ export function scene(elements: SceneNode[], parts: Map<string, FigurePart>) {
       artScale,
       scaledW,
       scaledH,
+      ports: scaledPorts,
       caption,
       gap,
       padBox,
@@ -371,24 +521,25 @@ export function position(data: ReturnType<typeof scene>, direction: Direction, a
   if (direction === 'cycle') {
     return arrange(nodes, edges, regions, 'cycle', available, false);
   }
-  const forAxis = (axis: 'LR' | 'TB') => {
-    const adjusted = axis === 'TB'
+  const forAxis = (axis: 'LR' | 'TB' | 'BT') => {
+    const adjusted = axis === 'TB' || axis === 'BT'
       ? nodes.map(n => ({...n, topInset: n.tbTopInset, height: n.visualH + n.tbTopInset + n.bottomPad}))
       : nodes;
     return arrange(adjusted, edges, regions, axis, available, direction === 'auto');
   };
+  if (direction === 'BT') {
+    return forAxis('BT');
+  }
   const first = forAxis(direction === 'TB' ? 'TB' : 'LR');
   if (nodes.length < 2) return first;
   if (direction === 'auto' && first.width > available) {
     const vertical = forAxis('TB');
     return vertical.width < first.width ? vertical : first;
   }
-  // On narrow/mobile containers (< 560px), prefer vertical flow when an explicit LR layout would shrink too tightly.
   if (direction === 'LR' && available < 560 && first.width > available * 1.45) {
     const vertical = forAxis('TB');
     if (vertical.width < first.width * 0.72) return vertical;
   }
-  // Guard against extreme horizontal strips (e.g. 5+ multi-node compartments in LR) that become unreadable when scaled down.
   if (direction === 'LR' && first.width > Math.max(available * 2.1, 1600)) {
     const vertical = forAxis('TB');
     if (vertical.width < first.width * 0.65) return vertical;

@@ -1,7 +1,23 @@
 // Use the same font and metrics for SVG output and node/edge sizing.
 export const font = 'system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+
+export type RichSpan = {
+  text: string;
+  script?: 'sub' | 'sup';
+};
+
+export type TextBlock = {
+  lines: string[];
+  richLines: RichSpan[][];
+  size: number;
+  advance: number;
+  height: number;
+  width: number;
+};
+
 let context: CanvasRenderingContext2D | null | undefined;
-function measure(text: string, size: number) {
+function rawMeasure(text: string, size: number) {
+  if (!text) return 0;
   if (context === undefined && typeof document !== 'undefined') {
     context = document.createElement('canvas').getContext('2d');
   }
@@ -9,22 +25,214 @@ function measure(text: string, size: number) {
     context.font = `600 ${size}px ${font}`;
     return context.measureText(text).width;
   }
-  return Array.from(text).reduce((sum,c) => sum + size * (c.charCodeAt(0) > 255 ? 1 : .68), 0);
+  return Array.from(text).reduce((sum, c) => sum + size * (c.charCodeAt(0) > 255 ? 1 : 0.65), 0);
 }
 
 const segmenter = typeof Intl.Segmenter === 'function'
-  ? new Intl.Segmenter(undefined, {granularity:'grapheme'}) : undefined;
+  ? new Intl.Segmenter(undefined, {granularity: 'grapheme'}) : undefined;
 
-const noLineStart = /^[，。、；：！？）》】」』.,;:!?)\]]$/u;
-const noLineEnd = /[(\[{（【「『《]$/u;
+function toGraphemes(s: string): string[] {
+  return segmenter ? Array.from(segmenter.segment(s), seg => seg.segment) : Array.from(s);
+}
 
-export function typeset(text: string, limit: number, size = 15) {
+const noLineStart = /^[，。、；：！？）》】」』.,;:!?)\]}⟩]$/u;
+const noLineEnd = /[(\[{（【「『《⟨]$/u;
+
+const ELEMENTS = new Set([
+  'H', 'He', 'Li', 'Be', 'B', 'C', 'N', 'O', 'F', 'Ne',
+  'Na', 'Mg', 'Al', 'Si', 'P', 'S', 'Cl', 'Ar', 'K', 'Ca',
+  'Sc', 'Ti', 'V', 'Cr', 'Mn', 'Fe', 'Co', 'Ni', 'Cu', 'Zn',
+  'Ga', 'Ge', 'As', 'Se', 'Br', 'Kr', 'Rb', 'Sr', 'Y', 'Zr',
+  'Mo', 'Ru', 'Rh', 'Pd', 'Ag', 'Cd', 'In', 'Sn', 'Sb', 'Te', 'I', 'Xe',
+  'Cs', 'Ba', 'La', 'Ce', 'W', 'Os', 'Ir', 'Pt', 'Au', 'Hg', 'Tl', 'Pb', 'Bi', 'U',
+  'Ac', 'Et', 'Me', 'Ph',
+]);
+
+const KNOWN_SPECIES = new Set([
+  'O2', 'H2', 'N2', 'Cl2', 'Br2', 'I2', 'F2',
+  'FADH2', 'FMNH2', 'QH2', 'UQH2', 'BH4',
+]);
+
+const KNOWN_IONS: Record<string, [string, string]> = {
+  'H+': ['H', '+'],
+  'Na+': ['Na', '+'],
+  'K+': ['K', '+'],
+  'Li+': ['Li', '+'],
+  'Ag+': ['Ag', '+'],
+  'NH4+': ['NH4', '+'],
+  'NAD+': ['NAD', '+'],
+  'NADP+': ['NADP', '+'],
+  'FAD+': ['FAD', '+'],
+  'OH-': ['OH', '−'],
+  'Cl-': ['Cl', '−'],
+  'Br-': ['Br', '−'],
+  'I-': ['I', '−'],
+  'F-': ['F', '−'],
+  'HCO3-': ['HCO3', '−'],
+  'NO3-': ['NO3', '−'],
+  'Ca2+': ['Ca', '2+'],
+  'Mg2+': ['Mg', '2+'],
+  'Fe2+': ['Fe', '2+'],
+  'Fe3+': ['Fe', '3+'],
+  'Cu2+': ['Cu', '2+'],
+  'Zn2+': ['Zn', '2+'],
+  'Mn2+': ['Mn', '2+'],
+  'SO42-': ['SO4', '2−'],
+  'CO32-': ['CO3', '2−'],
+};
+
+function isValidChemicalFormula(word: string): boolean {
+  if (KNOWN_SPECIES.has(word)) return true;
+  if (!/[0-9]/.test(word) || /^[0-9]/.test(word)) return false;
+  // Require strictly valid element/group sequence with >= 2 element tokens (avoids Cas9, CD4, G2, E1, V1, B12)
+  const re = /([A-Z][a-z]?)([0-9]*)|([()·])([0-9]*)/y;
+  let elemCount = 0;
+  let pos = 0;
+  while (pos < word.length) {
+    re.lastIndex = pos;
+    const m = re.exec(word);
+    if (!m) return false;
+    if (m[1]) {
+      if (!ELEMENTS.has(m[1])) return false;
+      elemCount++;
+    }
+    pos = re.lastIndex;
+  }
+  return elemCount >= 2;
+}
+
+function pushSpan(out: RichSpan[], text: string, script?: 'sub' | 'sup') {
+  if (!text) return;
+  const last = out[out.length - 1];
+  if (last && last.script === script) {
+    last.text += text;
+  } else {
+    out.push(script ? {text, script} : {text});
+  }
+}
+
+function appendFormulaSubscripts(out: RichSpan[], formula: string) {
+  const re = /([A-Za-z)\]])([0-9]+)/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(formula)) !== null) {
+    const endAtom = m.index + m[1].length;
+    if (endAtom > last) pushSpan(out, formula.slice(last, endAtom));
+    pushSpan(out, m[2], 'sub');
+    last = re.lastIndex;
+  }
+  if (last < formula.length) pushSpan(out, formula.slice(last));
+}
+
+/**
+ * Parse a single display line into normal, subscript, and superscript spans
+ * for explicit `^{...}` / `_{...}` / `^exp` notation and unambiguous IUPAC formulas/ions.
+ */
+export function parseRichSpans(line: string): RichSpan[] {
+  if (!line) return [];
+  const out: RichSpan[] = [];
+  // Match explicit ^{...}, _{...}, Base^exp, Base_sub, or candidate chemical tokens
+  const tokenRe = /(\^\{([^}]+)\}|_\{([^}]+)\}|\^([A-Za-z0-9+-]{1,4})(?![A-Za-z0-9])|_([A-Za-z0-9]{1,3})(?![A-Za-z0-9_])|\b([0-9]*[A-Z][A-Za-z0-9()·]*[+-]?)(?=$|[^A-Za-z0-9+-]))/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(line)) !== null) {
+    if (m.index > last) pushSpan(out, line.slice(last, m.index));
+    if (m[2] !== undefined) {
+      pushSpan(out, m[2], 'sup');
+    } else if (m[3] !== undefined) {
+      pushSpan(out, m[3], 'sub');
+    } else if (m[4] !== undefined) {
+      pushSpan(out, m[4], 'sup');
+    } else if (m[5] !== undefined) {
+      pushSpan(out, m[5], 'sub');
+    } else if (m[6] !== undefined) {
+      const cand = m[6];
+      const ion = KNOWN_IONS[cand];
+      if (ion) {
+        appendFormulaSubscripts(out, ion[0]);
+        pushSpan(out, ion[1], 'sup');
+      } else {
+        // Strip leading stoichiometric integer (e.g. "2H2O" -> "2" + "H2O")
+        const lead = cand.match(/^([0-9]+)([A-Z].*)$/);
+        const coef = lead ? lead[1] : '';
+        const core = lead ? lead[2] : cand;
+        if (isValidChemicalFormula(core)) {
+          if (coef) pushSpan(out, coef);
+          appendFormulaSubscripts(out, core);
+        } else {
+          pushSpan(out, cand);
+        }
+      }
+    }
+    last = tokenRe.lastIndex;
+  }
+  if (last < line.length) pushSpan(out, line.slice(last));
+  return out;
+}
+
+function measureRich(text: string, size: number): number {
+  const spans = parseRichSpans(text);
+  let total = 0;
+  for (const sp of spans) {
+    total += rawMeasure(sp.text, sp.script ? size * 0.74 : size);
+  }
+  return total;
+}
+
+/** Normalize ASCII reaction/arrow shorthands into crisp scientific Unicode symbols. */
+export function normalizeSciText(raw: string): string {
+  return raw
+    .replace(/<=>/g, '⇌')
+    .replace(/<->/g, '↔')
+    .replace(/(^|[\sA-Za-z0-9)\]}⟩])->(?=[A-Za-z0-9(\[{\s|⟨]|$)/g, '$1→');
+}
+
+// Match cohesive tokens: whitespace, Dirac kets/bras, compact math sets, Latin/formula words (with internal apostrophes/carets), or other runs
+const WORD_TOKEN_RE = /\s+|\|[^|\s⟩]{1,6}⟩|⟨[^|\s⟨]{1,6}\||\{[0-9,\s.-]{1,10}\}|[\p{Script=Latin}\p{Number}_^'’′+-]+|[^\s\p{Script=Latin}\p{Number}]+/gu;
+
+function splitCompoundLatin(token: string): string[] {
+  // Split after internal hyphens, en-dashes, slashes, or middle dots before falling back to character split
+  const parts = token.match(/[^-–/·]+[-–/·]?/gu);
+  return parts && parts.length > 1 ? parts : [token];
+}
+
+function rebalanceOrphanLine(lines: string[], limit: number, size: number) {
+  if (lines.length < 2) return;
+  const lastIdx = lines.length - 1;
+  const prev = lines[lastIdx - 1];
+  const last = lines[lastIdx];
+  const lastGr = toGraphemes(last);
+  // Only rebalance 1-2 char orphan endings like "毒)" or "1}" when previous line is CJK-rich
+  if (lastGr.length > 2) return;
+  const prevGr = toGraphemes(prev);
+  if (prevGr.length < 5) return;
+  // Do not split inside an ASCII word at the tail of prev
+  if (/[A-Za-z0-9]$/.test(prev) && /^[A-Za-z0-9]/.test(last)) return;
+
+  const moveCount = prevGr.length >= 6 && lastGr.length === 1 ? 2 : 1;
+  const headGr = prevGr.slice(0, prevGr.length - moveCount);
+  const movedGr = prevGr.slice(prevGr.length - moveCount);
+  if (!headGr.length) return;
+  if (noLineEnd.test(headGr[headGr.length - 1]) || noLineStart.test(movedGr[0])) return;
+
+  const newPrev = headGr.join('').trimEnd();
+  const newLast = movedGr.join('') + last;
+  if ( newPrev && measureRich(newLast, size) <= limit ) {
+    lines[lastIdx - 1] = newPrev;
+    lines[lastIdx] = newLast;
+  }
+}
+
+export function typeset(text: string, limit: number, size = 15): TextBlock {
+  const normalized = normalizeSciText(text);
   const lines: string[] = [];
-  const advance = Math.ceil(size*1.38);
-  for (const paragraph of text.trim().split(/\r?\n/)) {
+  const advance = Math.ceil(size * 1.38);
+
+  for (const paragraph of normalized.trim().split(/\r?\n/)) {
+    const paraStart = lines.length;
     let line = '';
     const append = (piece: string) => {
-      if (line && !noLineStart.test(piece) && measure(line + piece, size) > limit) {
+      if (line && !noLineStart.test(piece) && measureRich(line + piece, size) > limit) {
         const trailing = line.match(noLineEnd)?.[0] ?? '';
         const head = trailing ? line.slice(0, -trailing.length).trimEnd() : line.trimEnd();
         if (head) lines.push(head);
@@ -33,18 +241,45 @@ export function typeset(text: string, limit: number, size = 15) {
       }
       line += line ? piece : piece.trimStart();
     };
-    for (const token of paragraph.match(/\s+|[\p{Script=Latin}\p{Number}_-]+|[^\s\p{Script=Latin}\p{Number}_-]+/gu) ?? []) {
-      if (measure(token,size) <= limit && /^[\s\p{Script=Latin}\p{Number}_-]+$/u.test(token)) {
+
+    for (const token of paragraph.match(WORD_TOKEN_RE) ?? []) {
+      const isAtomicUnit =
+        /^\s+$/u.test(token) ||
+        /^\|.+⟩$/u.test(token) ||
+        /^⟨.+\|$/u.test(token) ||
+        /^\{[0-9,\s.-]+\}$/u.test(token) ||
+        /^[\p{Script=Latin}\p{Number}_^'’′+-]+$/u.test(token);
+
+      if (isAtomicUnit && measureRich(token, size) <= limit) {
         append(token);
+      } else if (/^[\p{Script=Latin}\p{Number}_^'’′+-]+$/u.test(token)) {
+        const subparts = splitCompoundLatin(token);
+        for (const sub of subparts) {
+          if (measureRich(sub, size) <= limit) {
+            append(sub);
+          } else {
+            toGraphemes(sub).forEach(append);
+          }
+        }
       } else {
-        const chars = segmenter ? Array.from(segmenter.segment(token), s => s.segment) : Array.from(token);
-        chars.forEach(append);
+        toGraphemes(token).forEach(append);
       }
     }
-    if (line || text.trim()) lines.push(line.trimEnd());
+    if (line || normalized.trim()) lines.push(line.trimEnd());
+    if (lines.length - paraStart >= 2) {
+      const sub = lines.slice(paraStart);
+      rebalanceOrphanLine(sub, limit, size);
+      lines.splice(paraStart, sub.length, ...sub);
+    }
   }
+
+  const richLines = lines.map(parseRichSpans);
   return {
-    lines, size, advance, height: advance*lines.length,
-    width: Math.ceil(lines.reduce((w,line) => Math.max(w, measure(line, size)), 0)),
+    lines,
+    richLines,
+    size,
+    advance,
+    height: advance * lines.length,
+    width: Math.ceil(lines.reduce((w, ln) => Math.max(w, measureRich(ln, size)), 0)),
   };
 }

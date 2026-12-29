@@ -4,6 +4,17 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Open Scientific UI — The Open Standard for Generative Scientific Figures</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "react": "https://esm.sh/react@19.0.0",
+      "react/jsx-runtime": "https://esm.sh/react@19.0.0/jsx-runtime",
+      "zod/v4": "https://esm.sh/zod@4.0.0/v4",
+      "@dagrejs/dagre": "https://esm.sh/@dagrejs/dagre@3.1.5",
+      "openchemlib": "https://esm.sh/openchemlib@9.26.0"
+    }
+  }
+  </script>
   <style>
     :root {
       --bg: #ffffff;
@@ -34,14 +45,16 @@
       line-height: 1.6;
       -webkit-font-smoothing: antialiased;
     }
+    a, button, select {
+      -webkit-tap-highlight-color: transparent;
+    }
     a { color: inherit; text-decoration: none; }
-    .container { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+    .container { max-width: 1140px; margin: 0 auto; padding: 0 24px; }
 
-    /* Top Nav */
     header {
       position: sticky; top: 0; z-index: 40;
       backdrop-filter: blur(12px);
-      background: rgba(255,255,255,0.86);
+      background: rgba(255,255,255,0.88);
       border-bottom: 1px solid var(--border);
     }
     .nav {
@@ -49,7 +62,7 @@
       height: 62px; gap: 16px;
     }
     .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; letter-spacing: -0.02em; font-size: 16px; white-space: nowrap; }
-    .nav-links { display: flex; align-items: center; gap: 22px; font-size: 14px; font-weight: 500; color: var(--muted); }
+    .nav-links { display: flex; align-items: center; gap: 20px; font-size: 14px; font-weight: 500; color: var(--muted); }
     .nav-links a:hover { color: var(--ink); }
     .nav-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
     .lang-switch {
@@ -61,42 +74,108 @@
       font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px;
       cursor: pointer; transition: background 120ms, color 120ms;
     }
+    .lang-btn:active { background: rgba(15,23,42,0.06); }
     .lang-btn.active { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(15,23,42,0.08); }
     .pill-btn {
-      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
       padding: 8px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 600;
       border: 1px solid var(--border); background: #fff; color: var(--ink);
       cursor: pointer; transition: border-color 140ms, background 140ms;
     }
     .pill-btn:hover { border-color: #cbd5e1; background: var(--surface); }
+    .pill-btn:active { background: var(--surface-2); }
     .pill-btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
     .pill-btn.primary:hover { background: #1e293b; }
+    .pill-btn.primary:active { background: #334155; }
+    .pill-btn.sm { padding: 5px 11px; font-size: 12px; height: 30px; }
 
-    /* Hero */
-    .hero { padding: 48px 0 36px; text-align: center; }
+    .hero { padding: 46px 0 34px; text-align: center; }
     .hero-banner { max-width: 880px; width: 100%; height: auto; display: block; margin: 0 auto 12px; }
     .hero-lead { max-width: 720px; margin: 0 auto 24px; font-size: 18px; color: var(--muted); }
-    .hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-bottom: 32px; }
-    .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; max-width: 680px; margin: 0 auto; }
-    .metric { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 12px; }
-    .metric strong { display: block; font-size: 24px; letter-spacing: -0.03em; line-height: 1.2; }
-    .metric span { font-size: 12.5px; color: var(--muted); font-weight: 500; }
+    .hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-bottom: 30px; }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; max-width: 820px; margin: 0 auto; }
+    .metric { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 15px 10px; }
+    .metric strong { display: block; font-size: 22px; letter-spacing: -0.03em; line-height: 1.2; }
+    .metric span { font-size: 12px; color: var(--muted); font-weight: 500; }
 
-    /* Sections */
-    section { padding: 56px 0; border-top: 1px solid var(--border); }
-    .sec-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+    section { padding: 54px 0; border-top: 1px solid var(--border); }
+    .sec-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
     .sec-head h2 { margin: 0; font-size: 28px; letter-spacing: -0.03em; }
-    .sec-head p { margin: 6px 0 0; color: var(--muted); font-size: 15px; max-width: 640px; }
+    .sec-head p { margin: 6px 0 0; color: var(--muted); font-size: 15px; max-width: 660px; }
 
-    /* Filter Chips */
     .chips { display: flex; flex-wrap: wrap; gap: 8px; }
     .chip {
       padding: 6px 13px; border-radius: 999px; font-size: 13px; font-weight: 600;
       border: 1px solid var(--border); background: #fff; color: var(--muted);
-      cursor: pointer; transition: all 120ms;
+      cursor: pointer; transition: background 120ms, color 120ms, border-color 120ms;
     }
     .chip:hover { color: var(--ink); border-color: #cbd5e1; }
+    .chip:active { background: var(--surface-2); }
     .chip.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+    /* Live Playground */
+    .pg-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 14px; min-height: 36px;
+    }
+    .pg-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .pg-select {
+      height: 32px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--border);
+      background: #fff; color: var(--ink); font-size: 12.5px; font-weight: 600; font-family: var(--font);
+      cursor: pointer;
+    }
+    .pg-grid {
+      display: grid; grid-template-columns: 0.92fr 1.08fr; gap: 16px; align-items: stretch;
+    }
+    .pg-editor-wrap {
+      background: var(--code-bg); border-radius: var(--radius); border: 1px solid #1e293b;
+      display: flex; flex-direction: column; overflow: hidden; min-height: 500px;
+    }
+    .pg-editor-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 9px 12px; background: #1e293b; border-bottom: 1px solid #334155; min-height: 44px;
+    }
+    .pg-editor-title { font-size: 12px; font-weight: 600; color: #cbd5e1; font-family: var(--mono); }
+    .pg-textarea {
+      width: 100%; flex: 1; resize: none; border: none; outline: none;
+      background: var(--code-bg); color: var(--code-ink); padding: 14px;
+      font-family: var(--mono); font-size: 12.5px; line-height: 1.6;
+    }
+    .pg-picker {
+      background: #131c2e; border-top: 1px solid #334155; padding: 8px 12px;
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 44px;
+    }
+    .pg-picker select {
+      height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid #334155;
+      background: #1e293b; color: #e2e8f0; font-size: 12px; font-weight: 600;
+    }
+    .pg-stage-wrap {
+      border: 1px solid var(--border); border-radius: var(--radius); background: #fff;
+      display: flex; flex-direction: column; overflow: hidden; min-height: 500px;
+    }
+    .pg-stage-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 9px 14px; background: var(--surface); border-bottom: 1px solid var(--border); min-height: 44px;
+    }
+    .audit-pill {
+      display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
+      border-radius: 999px; font-size: 12px; font-weight: 600; font-family: var(--mono);
+      border: 1px solid rgba(13,148,136,0.28); background: rgba(13,148,136,0.08); color: #0f766e;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .audit-pill.warn {
+      border-color: rgba(217,119,6,0.35); background: rgba(245,158,11,0.1); color: #b45309;
+    }
+    .audit-pill.err {
+      border-color: rgba(225,29,72,0.35); background: rgba(225,29,72,0.1); color: #be123c;
+    }
+    .pg-canvas {
+      flex: 1; display: flex; align-items: center; justify-content: center;
+      padding: 16px; overflow: auto; transition: background 140ms;
+    }
+    .pg-canvas svg {
+      max-width: 100%; height: auto; display: block;
+    }
 
     /* Gallery Grid */
     .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
@@ -135,17 +214,19 @@
       display: flex; align-items: center; justify-content: space-between;
       padding: 10px 14px; background: #1e293b; border-bottom: 1px solid #334155; gap: 8px;
     }
-    .tab-group { display: flex; gap: 6px; }
+    .tab-group { display: flex; flex-wrap: wrap; gap: 6px; }
     .code-tab {
       background: transparent; border: none; color: #94a3b8; font-size: 12.5px; font-weight: 600;
       padding: 6px 11px; border-radius: 8px; cursor: pointer;
     }
+    .code-tab:active { background: rgba(255,255,255,0.08); }
     .code-tab.active { background: #334155; color: #fff; }
     .copy-btn {
       background: #334155; color: #e2e8f0; border: none; border-radius: 7px;
       padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
     }
     .copy-btn:hover { background: #475569; }
+    .copy-btn:active { background: #64748b; }
     pre { margin: 0; padding: 18px; overflow: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.65; flex: 1; }
     .preview-panel {
       background: #fff; border: 1px solid var(--border); border-radius: var(--radius);
@@ -154,7 +235,6 @@
     .preview-panel img { max-width: 100%; max-height: 440px; object-fit: contain; }
     .preview-cap { margin-top: 10px; font-size: 12.5px; color: var(--muted); text-align: center; }
 
-    /* Domain Matrix */
     .domains-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
     .dom-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
     .dom-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
@@ -164,7 +244,6 @@
 
     footer { padding: 36px 0 48px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13.5px; text-align: center; }
 
-    /* Lightbox */
     .lightbox {
       position: fixed; inset: 0; z-index: 100; background: rgba(15,23,42,0.78);
       backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center;
@@ -179,8 +258,10 @@
     .lightbox-inner img { max-width: 88vw; max-height: 80vh; object-fit: contain; display: block; }
     .lightbox-bar { width: 100%; display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; color: var(--muted); padding: 0 4px; }
 
-    @media (max-width: 900px) {
-      .gallery, .split { grid-template-columns: 1fr; }
+    @media (max-width: 940px) {
+      .pg-grid, .gallery, .split { grid-template-columns: 1fr; }
+      .pg-editor-wrap { min-height: 360px; }
+      .pg-stage-wrap { min-height: 400px; }
       .domains-grid { grid-template-columns: repeat(2, 1fr); }
     }
     @media (max-width: 640px) {
@@ -195,7 +276,7 @@
       .hero-lead { font-size: 15px; margin-bottom: 18px; }
       .hero-actions { gap: 8px; margin-bottom: 20px; }
       .hero-actions .pill-btn { padding: 7px 12px; font-size: 13px; }
-      .metrics { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      .metrics { grid-template-columns: repeat(2, 1fr); gap: 8px; }
       .metric { padding: 10px 6px; border-radius: 12px; }
       .metric strong { font-size: 18px; }
       .metric span { font-size: 11px; }
@@ -222,6 +303,7 @@
         <span>Open Scientific UI</span>
       </a>
       <nav class="nav-links">
+        <a href="#playground" data-i18n="navPlayground">Playground</a>
         <a href="#showcase" data-i18n="navShowcase">Showcase</a>
         <a href="#quickstart" data-i18n="navQuickstart">Quick Start</a>
         <a href="#domains" data-i18n="navDomains">12 Domains</a>
@@ -232,7 +314,7 @@
           <button class="lang-btn active" data-lang="en">EN</button>
           <button class="lang-btn" data-lang="zh">中文</button>
         </div>
-        <a class="pill-btn primary" href="#quickstart" data-i18n="ctaStart">Get Started</a>
+        <a class="pill-btn primary" href="#playground" data-i18n="ctaStart">Live Playground</a>
       </div>
     </div>
   </header>
@@ -242,12 +324,70 @@
       <img class="hero-banner" src="../assets/hero-light.svg" alt="Open Scientific UI — The Open Standard for Generative Scientific Figures" />
       <p class="hero-lead" data-i18n="heroLead"></p>
       <div class="hero-actions">
-        <a class="pill-btn primary" href="#showcase" data-i18n="ctaExplore">Explore Renders</a>
-        <a class="pill-btn" href="#quickstart" data-i18n="ctaStandalone">Standalone Tool Calling</a>
-        <a class="pill-btn" href="#domains" data-i18n="ctaDomains">Browse 12 Domains</a>
+        <a class="pill-btn primary" href="#playground" data-i18n="ctaPlayground">Try Live Playground</a>
+        <a class="pill-btn" href="#showcase" data-i18n="ctaExplore">Explore Renders</a>
+        <a class="pill-btn" href="#quickstart" data-i18n="ctaStandalone">Tool Calling &amp; MCP</a>
       </div>
       <div class="metrics" id="metricsGrid"></div>
     </div>
+
+    <section id="playground">
+      <div class="container">
+        <div class="sec-head">
+          <div>
+            <h2 data-i18n="pgTitle">Interactive Vector Playground</h2>
+            <p data-i18n="pgSub">Edit JSON specs live, switch publication themes, inspect zero-collision geometry, and export SVG/PNG.</p>
+          </div>
+        </div>
+
+        <div class="pg-bar">
+          <div class="pg-controls">
+            <select class="pg-select" id="pgPreset" aria-label="Preset example"></select>
+            <select class="pg-select" id="pgTheme" aria-label="Theme">
+              <option value="textbook">Theme: Textbook</option>
+              <option value="journal">Theme: Journal (Okabe-Ito)</option>
+              <option value="monochrome">Theme: Monochrome</option>
+              <option value="dark">Theme: Dark</option>
+            </select>
+            <select class="pg-select" id="pgDir" aria-label="Direction">
+              <option value="">Direction: Spec</option>
+              <option value="auto">Direction: auto</option>
+              <option value="LR">Direction: LR</option>
+              <option value="TB">Direction: TB</option>
+              <option value="BT">Direction: BT</option>
+              <option value="cycle">Direction: cycle</option>
+            </select>
+          </div>
+          <div class="pg-controls">
+            <button class="pill-btn sm" id="pgExportSvg" type="button">SVG</button>
+            <button class="pill-btn sm" id="pgExportPng" type="button">2× PNG</button>
+          </div>
+        </div>
+
+        <div class="pg-grid">
+          <div class="pg-editor-wrap">
+            <div class="pg-editor-top">
+              <span class="pg-editor-title">ScientificFigureSpec (JSON)</span>
+              <button class="copy-btn" id="pgCopyJson" type="button" data-i18n="copy">Copy</button>
+            </div>
+            <textarea class="pg-textarea" id="pgEditor" spellcheck="false" aria-label="ScientificFigureSpec JSON editor"></textarea>
+            <div class="pg-picker">
+              <select id="pgDomainPick" aria-label="Domain"></select>
+              <select id="pgPartPick" aria-label="Component"></select>
+              <button class="copy-btn" id="pgInsertPart" type="button" data-i18n="insertPart">+ Insert Component</button>
+            </div>
+          </div>
+
+          <div class="pg-stage-wrap" id="pgStageWrap">
+            <div class="pg-stage-top">
+              <span class="audit-pill" id="pgAudit">Loading engine…</span>
+              <span style="font-size:12px;color:var(--muted);font-family:var(--mono)" id="pgSizeMeta"></span>
+            </div>
+            <div class="pg-canvas" id="pgCanvas"></div>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <section id="showcase">
       <div class="container">
@@ -266,7 +406,7 @@
       <div class="container">
         <div class="sec-head">
           <div>
-            <h2 data-i18n="qsTitle">Two Integration Modes, One Engine</h2>
+            <h2 data-i18n="qsTitle">React, Tool Calling, CLI &amp; MCP</h2>
             <p data-i18n="qsSub"></p>
           </div>
         </div>
@@ -274,8 +414,9 @@
           <div class="code-panel">
             <div class="code-tabs">
               <div class="tab-group">
-                <button class="code-tab active" data-code="standalone" data-i18n="tabStandalone">Standalone JSON / Tool Call</button>
-                <button class="code-tab" data-code="openui" data-i18n="tabOpenui">OpenUI Lang Adapter</button>
+                <button class="code-tab active" data-code="standalone" data-i18n="tabStandalone">React + Tool Call</button>
+                <button class="code-tab" data-code="mcp" data-i18n="tabMcp">CLI &amp; MCP Server</button>
+                <button class="code-tab" data-code="openui" data-i18n="tabOpenui">OpenUI Lang</button>
               </div>
               <button class="copy-btn" id="copyBtn" data-i18n="copy">Copy</button>
             </div>
@@ -317,25 +458,177 @@
   </div>
 
   <script>
+    const PRESETS = [
+      {
+        id: 'quantum',
+        nameEn: 'Quantum Teleportation (Multi-Port Circuit)',
+        nameZh: '量子隐形传态（多端口同轴线路）',
+        spec: {
+          title: 'Quantum Teleportation Protocol',
+          direction: 'LR',
+          items: [
+            {type: 'BlochSphere', id: 'psi', col: 0, row: 0, props: {label: 'Input |ψ⟩ = α|0⟩ + β|1⟩', state: 'superposition'}},
+            {type: 'QuantumGate', id: 'alice_cnot', col: 1, row: 0, props: {label: 'CNOT', kind: 'cnot'}},
+            {type: 'QuantumGate', id: 'alice_h', col: 2, row: 0, props: {label: 'Hadamard', kind: 'h'}},
+            {type: 'QuantumGate', id: 'm1', col: 3, row: 0, props: {label: 'Measure q0 → m1', kind: 'measure'}},
+            {type: 'QuantumGate', id: 'm2', col: 3, row: 1, props: {label: 'Measure q1 → m2', kind: 'measure'}},
+            {type: 'QuantumGate', id: 'epr_h', col: 0, row: 2, props: {label: 'H (EPR)', kind: 'h'}},
+            {type: 'QuantumGate', id: 'epr_cnot', col: 1, row: 2, props: {label: 'Bell Pair CNOT', kind: 'cnot'}},
+            {type: 'QuantumGate', id: 'bob_x', col: 4, row: 2, props: {label: 'X^m2 Gate', kind: 'x'}},
+            {type: 'QuantumGate', id: 'bob_z', col: 5, row: 2, props: {label: 'Z^m1 Gate', kind: 'z'}},
+            {type: 'BlochSphere', id: 'out_psi', col: 6, row: 2, props: {label: 'Recovered |ψ⟩', state: 'superposition'}},
+            {type: 'Compartment', id: 'alice', props: {label: 'Alice (Sender)', members: ['alice_cnot', 'alice_h', 'm1', 'm2'], tone: 'violet'}},
+            {type: 'Compartment', id: 'epr', props: {label: 'EPR Bell Source', members: ['epr_h', 'epr_cnot'], tone: 'teal'}},
+            {type: 'Compartment', id: 'bob', props: {label: 'Bob (Receiver)', members: ['bob_x', 'bob_z', 'out_psi'], tone: 'blue'}},
+            {type: 'Connector', props: {from: 'psi', to: 'alice_cnot:control', label: '|ψ⟩', tone: 'violet'}},
+            {type: 'Connector', props: {from: 'epr_h', to: 'epr_cnot:control', label: '|+⟩', tone: 'teal'}},
+            {type: 'Connector', props: {from: 'epr_cnot:control_out', to: 'alice_cnot:target', label: 'Entangled A', tone: 'teal'}},
+            {type: 'Connector', props: {from: 'epr_cnot:target_out', to: 'bob_x', label: 'Entangled B', tone: 'teal'}},
+            {type: 'Connector', props: {from: 'alice_cnot:control_out', to: 'alice_h', tone: 'violet'}},
+            {type: 'Connector', props: {from: 'alice_h', to: 'm1', tone: 'violet'}},
+            {type: 'Connector', props: {from: 'alice_cnot:target_out', to: 'm2', tone: 'violet'}},
+            {type: 'Connector', props: {from: 'm2', to: 'bob_x', label: 'm2 ∈ {0, 1}', kind: 'dashed', tone: 'coral'}},
+            {type: 'Connector', props: {from: 'm1', to: 'bob_z', label: 'm1 ∈ {0, 1}', kind: 'dashed', tone: 'coral'}},
+            {type: 'Connector', props: {from: 'bob_x', to: 'bob_z', tone: 'blue'}},
+            {type: 'Connector', props: {from: 'bob_z', to: 'out_psi', label: 'State', tone: 'blue'}},
+            {type: 'Legend', props: {label: 'Entangled qubits', color: 'teal'}},
+            {type: 'Legend', props: {label: 'Classical bits', color: 'coral'}},
+            {type: 'Legend', props: {label: 'Unitary recovery', color: 'blue'}},
+          ],
+        },
+      },
+      {
+        id: 'aspirin',
+        nameEn: 'Aspirin Organic Synthesis (2D SMILES + Conditions)',
+        nameZh: '阿司匹林合成（2D SMILES + 双行反应条件）',
+        spec: {
+          title: 'Aspirin Synthesis: Phenol → Salicylic Acid → Aspirin',
+          direction: 'LR',
+          items: [
+            {type: 'Molecule', id: 'phenol', props: {label: 'Phenol (C6H5OH)', smiles: 'Oc1ccccc1'}},
+            {type: 'Molecule', id: 'salicylic', props: {label: 'Salicylic Acid', smiles: 'OC(=O)c1ccccc1O'}},
+            {type: 'Molecule', id: 'aspirin', props: {label: 'Aspirin (Acetylsalicylic Acid)', smiles: 'CC(=O)Oc1ccccc1C(=O)O'}},
+            {type: 'Compartment', props: {label: 'Step 1: Feedstock', members: ['phenol'], tone: 'slate'}},
+            {type: 'Compartment', props: {label: 'Step 2: Kolbe-Schmitt', members: ['salicylic'], tone: 'teal'}},
+            {type: 'Compartment', props: {label: 'Step 3: Acetylation', members: ['aspirin'], tone: 'violet'}},
+            {type: 'Connector', props: {from: 'phenol', to: 'salicylic', label: '1. NaOH, CO2  2. H+', sublabel: '125 °C, 100 atm', tone: 'teal'}},
+            {type: 'Connector', props: {from: 'salicylic', to: 'aspirin', label: 'Ac2O, H2SO4', sublabel: '85 °C (−CH3COOH)', kind: 'equilibrium', tone: 'violet'}},
+            {type: 'Legend', props: {label: 'Carboxylation', color: 'teal'}},
+            {type: 'Legend', props: {label: 'Esterification (⇌)', color: 'violet'}},
+          ],
+        },
+      },
+      {
+        id: 'transformer',
+        nameEn: 'Transformer Architecture (Direction-Aligned Blocks)',
+        nameZh: 'Transformer 架构（流向自适应模块）',
+        spec: {
+          title: 'Transformer Architecture (Encoder–Decoder)',
+          direction: 'TB',
+          items: [
+            {type: 'Tensor', id: 'src', col: 0, row: 0, props: {label: 'Inputs', dims: [1, 512]}},
+            {type: 'Embedding', id: 'src_emb', col: 0, row: 1, props: {label: 'Input Embedding + Pos'}},
+            {type: 'TransformerBlock', id: 'enc', col: 0, row: 2, props: {label: 'Encoder Stack', repeats: 6}},
+            {type: 'Tensor', id: 'tgt', col: 1, row: 0, props: {label: 'Shifted Outputs', dims: [1, 512]}},
+            {type: 'Embedding', id: 'tgt_emb', col: 1, row: 1, props: {label: 'Output Embedding + Pos'}},
+            {type: 'TransformerBlock', id: 'dec', col: 1, row: 2, props: {label: 'Decoder Stack', repeats: 6, crossAttention: true}},
+            {type: 'NeuralLayer', id: 'proj', col: 1, row: 3, props: {label: 'Linear + Softmax', kind: 'softmax'}},
+            {type: 'Compartment', props: {label: 'Encoder (×6)', members: ['src', 'src_emb', 'enc'], tone: 'blue'}},
+            {type: 'Compartment', props: {label: 'Decoder (×6)', members: ['tgt', 'tgt_emb', 'dec', 'proj'], tone: 'teal'}},
+            {type: 'Connector', props: {from: 'src', to: 'src_emb', tone: 'blue'}},
+            {type: 'Connector', props: {from: 'src_emb', to: 'enc', tone: 'blue'}},
+            {type: 'Connector', props: {from: 'tgt', to: 'tgt_emb', tone: 'teal'}},
+            {type: 'Connector', props: {from: 'tgt_emb', to: 'dec', tone: 'teal'}},
+            {type: 'Connector', props: {from: 'enc', to: 'dec', label: 'Memory (K, V)', tone: 'violet'}},
+            {type: 'Connector', props: {from: 'dec', to: 'proj', label: 'Logits', tone: 'teal'}},
+          ],
+        },
+      },
+      {
+        id: 'krebs',
+        nameEn: 'Krebs Cycle (Tributary-Aware Ring Layout)',
+        nameZh: '三羧酸循环（环外支流分离环形布局）',
+        spec: {
+          title: 'Citric Acid / Krebs Cycle',
+          direction: 'cycle',
+          items: [
+            {type: 'ChemicalFormula', id: 'accoa', props: {label: 'Acetyl-CoA (2C)', formula: 'CH3COS-CoA'}},
+            {type: 'ChemicalFormula', id: 'cit', props: {label: 'Citrate (6C)', formula: 'C6H8O7'}},
+            {type: 'ChemicalFormula', id: 'isocit', props: {label: 'Isocitrate (6C)', formula: 'C6H8O7'}},
+            {type: 'ChemicalFormula', id: 'akg', props: {label: 'α-Ketoglutarate (5C)', formula: 'C5H6O5'}},
+            {type: 'ChemicalFormula', id: 'succoa', props: {label: 'Succinyl-CoA (4C)', formula: 'C4H5O3-SCoA'}},
+            {type: 'ChemicalFormula', id: 'suc', props: {label: 'Succinate (4C)', formula: 'C4H6O4'}},
+            {type: 'ChemicalFormula', id: 'fum', props: {label: 'Fumarate (4C)', formula: 'C4H4O4'}},
+            {type: 'ChemicalFormula', id: 'mal', props: {label: 'Malate (4C)', formula: 'C4H6O5'}},
+            {type: 'ChemicalFormula', id: 'oaa', props: {label: 'Oxaloacetate (4C)', formula: 'C4H4O5'}},
+            {type: 'Compartment', props: {label: 'Mitochondrial Matrix', members: ['cit', 'isocit', 'akg', 'succoa', 'suc', 'fum', 'mal', 'oaa'], tone: 'teal'}},
+            {type: 'Connector', props: {from: 'accoa', to: 'cit', label: 'Acetyl entry', tone: 'coral'}},
+            {type: 'Connector', props: {from: 'cit', to: 'isocit', label: 'Aconitase', kind: 'equilibrium', tone: 'slate'}},
+            {type: 'Connector', props: {from: 'isocit', to: 'akg', label: '+NADH, +CO2', tone: 'gold'}},
+            {type: 'Connector', props: {from: 'akg', to: 'succoa', label: '+NADH, +CO2', tone: 'gold'}},
+            {type: 'Connector', props: {from: 'succoa', to: 'suc', label: '+GTP / ATP', tone: 'coral'}},
+            {type: 'Connector', props: {from: 'suc', to: 'fum', label: '+FADH2', tone: 'violet'}},
+            {type: 'Connector', props: {from: 'fum', to: 'mal', label: '+H2O', kind: 'equilibrium', tone: 'blue'}},
+            {type: 'Connector', props: {from: 'mal', to: 'oaa', label: '+NADH', tone: 'gold'}},
+            {type: 'Connector', props: {from: 'oaa', to: 'cit', label: 'Citrate synthase', tone: 'teal'}},
+          ],
+        },
+      },
+      {
+        id: 'crispr',
+        nameEn: 'CRISPR-Cas9 (Obstacle-Deflected Dagre TB)',
+        nameZh: 'CRISPR-Cas9（跨隔室自动绕行避障）',
+        spec: {
+          title: 'CRISPR-Cas9 Gene Editing (NHEJ vs HDR)',
+          direction: 'TB',
+          items: [
+            {type: 'DNA', id: 'target', props: {label: "Target DNA (5'-NGG PAM)"}},
+            {type: 'Protein', id: 'cas9', props: {label: 'Cas9-sgRNA RNP', kind: 'cas9'}},
+            {type: 'DNA', id: 'dsb', props: {label: 'Double-Strand Break (DSB)'}},
+            {type: 'DNA', id: 'nhej', props: {label: 'NHEJ End Joining'}},
+            {type: 'Annotation', id: 'ko', props: {label: 'Indels → Gene Knockout'}},
+            {type: 'DNA', id: 'donor', props: {label: 'Donor Plasmid Template', kind: 'plasmid'}},
+            {type: 'DNA', id: 'hdr', props: {label: 'HDR Precise Integration'}},
+            {type: 'Annotation', id: 'ki', props: {label: 'Targeted Knock-in'}},
+            {type: 'Compartment', props: {label: 'Target Recognition & Cleavage', members: ['target', 'cas9', 'dsb'], tone: 'blue'}},
+            {type: 'Compartment', props: {label: 'NHEJ Pathway', members: ['nhej', 'ko'], tone: 'coral'}},
+            {type: 'Compartment', props: {label: 'HDR Pathway', members: ['donor', 'hdr', 'ki'], tone: 'teal'}},
+            {type: 'Connector', props: {from: 'cas9', to: 'target', label: 'sgRNA pairing', tone: 'blue'}},
+            {type: 'Connector', props: {from: 'target', to: 'dsb', label: 'HNH & RuvC cleavage', tone: 'coral'}},
+            {type: 'Connector', props: {from: 'dsb', to: 'nhej', label: 'Direct end joining', tone: 'coral'}},
+            {type: 'Connector', props: {from: 'nhej', to: 'ko', tone: 'coral'}},
+            {type: 'Connector', props: {from: 'dsb', to: 'hdr', label: 'Homology-directed repair (S/G2)', tone: 'teal'}},
+            {type: 'Connector', props: {from: 'donor', to: 'hdr', label: 'Repair template', kind: 'dashed', tone: 'teal'}},
+            {type: 'Connector', props: {from: 'hdr', to: 'ki', tone: 'teal'}},
+          ],
+        },
+      },
+    ];
+
     const i18n = {
       en: {
         readme: '../README.md',
+        navPlayground: 'Playground',
         navShowcase: 'Showcase',
         navQuickstart: 'Quick Start',
         navDomains: '12 Domains',
         navReadme: 'README',
-        ctaStart: 'Get Started',
+        ctaStart: 'Live Playground',
+        ctaPlayground: 'Try Live Playground',
         ctaExplore: 'Explore Renders',
-        ctaStandalone: 'Standalone Tool Calling',
-        ctaDomains: 'Browse 12 Domains',
-        heroLead: 'Deterministic, collision-free scientific illustration engine for <strong>React</strong>, <strong>LLM Tool Calling</strong>, and <strong>OpenUI Lang</strong>. Generate textbook-grade diagrams across 12 STEM domains with ~1,200 prompt tokens.',
+        ctaStandalone: 'Tool Calling & MCP',
+        heroLead: 'Deterministic, collision-free scientific illustration engine for <strong>React</strong>, <strong>LLM Tool Calling</strong>, <strong>MCP</strong>, and <strong>OpenUI Lang</strong>.',
         metrics: [
           ['12', 'STEM Domains'],
           ['101 · 391', 'Parts & Vector Glyphs'],
-          ['~1.2k tok', 'Per On-Demand Domain'],
+          ['4 Themes', 'Textbook · Journal · Mono · Dark'],
+          ['~1.2k tok', 'Per Routed Domain'],
         ],
+        pgTitle: 'Interactive Vector Playground',
+        pgSub: 'Edit JSON specs live, switch publication themes, verify zero-collision geometry, and download standalone SVG or 2× PNG.',
+        insertPart: '+ Insert',
         showcaseTitle: 'Zero-Shot Live Renders',
-        showcaseSub: 'Every figure below was rendered directly by the Open Scientific UI layout engine — click any card to inspect full resolution.',
+        showcaseSub: 'Click any card to inspect full resolution.',
         filters: [
           ['all', 'All (8)'],
           ['biology', 'Biology'],
@@ -346,41 +639,53 @@
         cards: [
           {file: 'mitosis.png', tags: ['biology'], badge: 'biology', tone: 'teal', title: 'Mitosis & Cytokinesis', desc: '6 dedicated CellDivision glyphs folded automatically into a compact 3×2 serpentine timeline.', meta: '814 × 403 · 1,648 prompt tok · serpentine layout'},
           {file: 'aspirin.png', tags: ['chemistry'], badge: 'chemistry', tone: 'violet', title: 'Aspirin Organic Synthesis (2D SMILES)', desc: 'Phenol → Salicylic Acid → Aspirin with authentic 2D skeletal structures rendered by lazy OpenChemLib.', meta: '1252 × 501 · 1,255 prompt tok · OpenChemLib'},
-          {file: 'retrovirus.png', tags: ['biology'], badge: 'biology', tone: 'teal', title: 'HIV-1 Retrovirus Replication', desc: '2D Place layout with double-walled cell membrane, dashed oval nucleus, and automatic extracellular virion placement.', meta: '546 × 1076 · 1,714 prompt tok · Place + cell/nucleus'},
-          {file: 'crispr.png', tags: ['biology', 'standalone'], badge: 'core · Tool Call', tone: 'violet', title: 'CRISPR-Cas9 (NHEJ vs HDR)', desc: 'Generated via standard OpenAI-compatible Function Calling (createFigureToolSchema), 29/29 items passed strict Zod validation.', meta: '718 × 1001 · 1,281 prompt tok · Tool Calling JSON'},
-          {file: 'transformer.png', tags: ['computing'], badge: 'computing', tone: 'blue', title: 'Transformer Architecture (2017)', desc: 'Encoder/Decoder stacks with Masked Self-Attn, residual Add & Norm, sinusoidal Positional Encoding, and discrete Softmax bars.', meta: '608 × 1324 · 1,254 prompt tok · bare prompt'},
-          {file: 'baltimore.png', tags: ['biology'], badge: 'biology', tone: 'teal', title: 'Baltimore Virus Classification (I–VII)', desc: '7-to-1 fan-in hub where blocked cross-column DNA pathways automatically route through inter-row whitespace corridors with zero collisions.', meta: '1103 × 1085 · 1,651 prompt tok · corridor routing'},
-          {file: 'quantum_teleportation.png', tags: ['computing'], badge: 'quantum + computing', tone: 'blue', title: 'Quantum Teleportation Protocol', desc: 'EPR Bell-state generator, Alice measurement block, dashed classical channels m1/m2, and Bob Pauli X/Z reconstruction.', meta: '687 × 1467 · 1,451 prompt tok · multi-domain'},
-          {file: 'krebs_cycle.png', tags: ['chemistry', 'biology'], badge: 'chemistry + biology', tone: 'violet', title: 'Krebs / Citric Acid Cycle', desc: '8-step circular metabolic ring rendered with direction="cycle", auto-subscript chemical formulas, and mitochondrial summary.', meta: '1171 × 1248 · 1,993 prompt tok · cycle layout'},
+          {file: 'retrovirus.png', tags: ['biology'], badge: 'biology', tone: 'teal', title: 'HIV-1 Retrovirus Replication', desc: '2D grid layout with double-walled cell membrane, dashed oval nucleus, and automatic extracellular virion placement.', meta: '546 × 1076 · 1,714 prompt tok · Place + cell/nucleus'},
+          {file: 'crispr.png', tags: ['biology', 'standalone'], badge: 'core · Tool Call', tone: 'violet', title: 'CRISPR-Cas9 (NHEJ vs HDR)', desc: 'Generated via standard Function Calling (createFigureToolSchema) with zero-collision obstacle deflection.', meta: '718 × 1001 · 1,281 prompt tok · Tool Calling JSON'},
+          {file: 'transformer.png', tags: ['computing'], badge: 'computing', tone: 'blue', title: 'Transformer Architecture (2017)', desc: 'Encoder/Decoder stacks with direction-aligned Self-Attn, residual Add & Norm, Positional Encoding, and Softmax.', meta: '608 × 1324 · 1,254 prompt tok · bare prompt'},
+          {file: 'baltimore.png', tags: ['biology'], badge: 'biology', tone: 'teal', title: 'Baltimore Virus Classification (I–VII)', desc: '7-to-1 fan-in hub where blocked cross-column DNA pathways route through inter-row corridors.', meta: '1103 × 1085 · 1,651 prompt tok · corridor routing'},
+          {file: 'quantum_teleportation.png', tags: ['computing'], badge: 'quantum + computing', tone: 'blue', title: 'Quantum Teleportation Protocol', desc: 'EPR Bell-state generator, Alice measurement block, classical channels m1/m2, and Bob Pauli X/Z reconstruction.', meta: '687 × 1467 · 1,451 prompt tok · multi-domain'},
+          {file: 'krebs_cycle.png', tags: ['chemistry', 'biology'], badge: 'chemistry + biology', tone: 'violet', title: 'Krebs / Citric Acid Cycle', desc: '8-step circular metabolic ring rendered with direction="cycle" and auto-subscript chemical formulas.', meta: '1171 × 1248 · 1,993 prompt tok · cycle layout'},
         ],
-        qsTitle: 'Two Integration Modes, One Engine',
-        qsSub: 'Use React & Function Calling directly, or plug into OpenUI Lang for streaming generative UI.',
-        tabStandalone: 'Standalone JSON / Tool Call',
-        tabOpenui: 'OpenUI Lang Adapter',
+        qsTitle: 'React, Tool Calling, CLI & MCP',
+        qsSub: 'Render in React, validate & self-heal LLM tool calls, or run headlessly from Node CLI and MCP.',
+        tabStandalone: 'React + Tool Call',
+        tabMcp: 'CLI & MCP Server',
+        tabOpenui: 'OpenUI Lang',
         copy: 'Copy',
         copied: 'Copied!',
         close: 'Close',
         snippets: {
           standalone: {
             file: 'crispr.png',
-            cap: 'Rendered directly via @confocal/open-scientific-ui/core.',
+            cap: 'Routed & rendered directly via @confocal/open-scientific-ui/core.',
             code: `import { z } from 'zod/v4';
-import { loadScientificRenderer } from '@confocal/open-scientific-ui/core';
+import { matchDomains, loadScientificRenderer } from '@confocal/open-scientific-ui/core';
 
-// 1. Load only the domains you need
-const renderer = await loadScientificRenderer({ domains: ['biology'] });
+// 1. Route prompt to 1-2 STEM domains (~1.2k prompt tokens)
+const domains = matchDomains(userQuestion);
+const renderer = await loadScientificRenderer({ domains });
 
-// 2. Provider-safe JSON Schema (OpenAI, Anthropic, Gemini, Vercel AI SDK)
+// 2. Zero-collision provider-safe JSON Schema (OpenAI, Gemini, Anthropic)
 const toolParameters = z.toJSONSchema(renderer.toolSchema, {
   unrepresentable: 'any',
 });
-const systemPrompt = renderer.prompt; // ~1,280 tokens
 
-// 3. Validate tool output & render crisp SVG in React
-const spec = renderer.schema.parse(toolCallArgs);
-export function Diagram() {
-  return <renderer.Figure spec={spec} />;
+// 3. Render with publication themes & streaming stabilization
+export function Diagram({ spec, isStreaming }) {
+  return <renderer.Figure spec={spec} theme="journal" streaming={isStreaming} />;
 }`,
+          },
+          mcp: {
+            file: 'aspirin.png',
+            cap: 'Zero-DOM headless SVG rendering via Node API, CLI, or stdio MCP Server.',
+            code: `# 1. Render any JSON spec to standalone publication SVG (with 2D SMILES, title & legend)
+npx @confocal/open-scientific-ui render figure.json -o figure.svg --theme journal
+
+# 2. Audit zero-collision geometry invariants in CI
+npx @confocal/open-scientific-ui audit figure.json
+
+# 3. Run stdio MCP Server for Claude Code / Codex / Cursor / Antigravity
+npx @confocal/open-scientific-ui mcp`,
           },
           openui: {
             file: 'retrovirus.png',
@@ -408,41 +713,46 @@ export function StreamingDiagram() {
           },
         },
         domTitle: '12 On-Demand STEM Domains',
-        domSub: 'Load only the 1–2 domains relevant to the prompt via loadScientificRenderer({ domains }) or static subpath imports.',
+        domSub: 'Load only the 1–2 domains relevant to the prompt via matchDomains() + loadScientificRenderer({ domains }).',
         domains: [
           ['Biology', './biology', '12 virus morphologies, 7 bacteria, 8 cell types, 6 mitosis phases, organelles, organs, plants, DNA/RNA, proteins (Cas9/IgG), phylogeny & trophic pyramid.'],
           ['Medicine', './medicine', 'Drugs/LNP/vaccines, ECG/EEG/BP/spirometry/dose-response curves, MRI/PCR/ELISA/gel diagnostics, synapse, alveolus, nephron & vessels.'],
-          ['Chemistry', './chemistry', 'Lazy OpenChemLib 2D SMILES molecules, auto-subscript formulas, periodic tiles, Aufbau Bohr atoms (1–118), orbitals, bonds, reaction barriers, labware.'],
+          ['Chemistry', './chemistry', 'Lazy OpenChemLib 2D SMILES molecules, auto-subscript formulas, periodic tiles, Aufbau Bohr atoms (1–118), orbitals, bonds, multi-step reaction energy, labware.'],
           ['Materials', './materials', 'SC/BCC/FCC/HCP crystals, graphene, nanotubes, polymers, conductor/semiconductor/p-n band structures, P-T/P-V/stress-strain phase diagrams, heat engines.'],
-          ['Physics', './physics', 'Lenses, mirrors, dispersion prisms, force vectors, electric & magnetic fields, EM/standing waves, mechanics, Bohr energy levels, subatomic particles.'],
-          ['Mathematics', './mathematics', 'Vectors, polygons, coordinate plots, 11 function curves, Venn diagrams, matrices, distributions, 3D solids, number lines, boxplot/volcano/Kaplan-Meier plots.'],
-          ['Computing', './computing', 'Transformer blocks (Masked Self-Attn + Add & Norm), labeled attention heatmaps, embeddings, 1D–4D tensors, dense/conv/pool/norm/softmax/positional/MoE layers.'],
-          ['Electronics', './electronics', 'Resistors, capacitors, inductors, 4 diodes, BJT/MOSFET transistors, 7 logic gates, op-amps, switches, meters, AC/DC sources, PWM & clock signals.'],
+          ['Physics', './physics', 'Lenses, mirrors, dispersion prisms, force vectors, electric & magnetic fields, EM/standing waves, mechanics, custom Bohr transitions, subatomic particles.'],
+          ['Mathematics', './mathematics', 'Vectors, polygons, coordinate plots, data-driven function curves, Venn diagrams, matrices, distributions, 3D solids, number lines, scatter/volcano/boxplot.'],
+          ['Computing', './computing', 'Direction-aware Transformer blocks, labeled attention heatmaps, embeddings, 1D–4D tensors, dense/conv/pool/norm/softmax/MoE layers, custom ML loss curves.'],
+          ['Electronics', './electronics', 'Multi-port resistors, capacitors, inductors, 4 diodes, BJT/MOSFET transistors, 7 logic gates, op-amps, switches, meters, AC/DC sources, PWM & clock signals.'],
           ['Astronomy', './astronomy', 'Stellar evolution (main sequence to black hole), ringed planets, Keplerian orbits, galaxies, spacecraft, eclipses, redshift & gravitational lensing.'],
           ['Earth Science', './earth', 'Earth/atmosphere/ocean/soil cross-sections, plate tectonics, volcanoes, faults, cyclones, fronts, greenhouse effect, landforms & geological strata.'],
-          ['Quantum', './quantum', '10 quantum circuit gates (H/X/Y/Z/S/T/CNOT/SWAP/Rx/measure), Bloch spheres, qubit amplitude bars, Feynman diagrams (QED, beta decay, Compton).'],
-          ['Engineering', './engineering', 'PID/sum/plant/Bode/step-response control blocks, FFT/filters/QAM/antennas, gears/pistons/valves/turbines, solar/wind/nuclear/hydro/grid energy systems.'],
+          ['Quantum', './quantum', 'Multi-port quantum gates (H/X/Y/Z/S/T/CNOT/SWAP/Rx/measure), Bloch spheres, qubit amplitude bars, Feynman diagrams (QED, beta decay, Compton).'],
+          ['Engineering', './engineering', 'Ported PID/sum/plant/Bode/step-response blocks, FFT/filters/QAM/antennas, gears/pistons/valves/turbines, solar/wind/nuclear/hydro/grid energy systems.'],
         ],
-        footer: '<strong>@confocal/open-scientific-ui</strong> · MITNC-1.0 (MIT + No Claude) · Built on React, Dagre &amp; lazy OpenChemLib (optional OpenUI Lang adapter).',
+        footer: '<strong>@confocal/open-scientific-ui</strong> · MITNC-1.0 (MIT + No Claude) · React, SSR/CLI, MCP &amp; OpenUI Lang.',
       },
       zh: {
         readme: '../README.zh-CN.md',
+        navPlayground: '在线实验室',
         navShowcase: '成图展示',
-        navQuickstart: '快速开始',
+        navQuickstart: '快速接入',
         navDomains: '12 大学科',
         navReadme: '中文文档',
-        ctaStart: '立即接入',
+        ctaStart: '在线试玩',
+        ctaPlayground: '打开交互式实验室',
         ctaExplore: '浏览实测成图',
-        ctaStandalone: '独立 Tool Calling',
-        ctaDomains: '查看 12 学科',
-        heroLead: '面向 <strong>React</strong>、<strong>LLM Tool Calling</strong> 与 <strong>OpenUI Lang</strong> 的确定性防碰撞科学插图引擎。仅需 ~1,200 prompt tokens 即可按需生成覆盖 12 大 STEM 领域的教科书级矢量图。',
+        ctaStandalone: 'Tool Calling 与 MCP',
+        heroLead: '面向 <strong>React</strong>、<strong>LLM Tool Calling</strong>、<strong>MCP</strong> 与 <strong>OpenUI Lang</strong> 的确定性防碰撞科学插图引擎。',
         metrics: [
           ['12', '大 STEM 学科领域'],
           ['101 · 391', '组件与矢量形态'],
-          ['~1.2k tok', '单领域按需提示词'],
+          ['4 套主题', '教材 · 期刊 · 黑白 · 暗色'],
+          ['~1.2k tok', '按需路由单域开销'],
         ],
+        pgTitle: '实时矢量交互实验室（Playground）',
+        pgSub: '实时编辑 JSON 场景描述、切换期刊/暗色主题、校验零碰撞几何不变量，一键导出带标题和图例的高清 SVG / 2× PNG。',
+        insertPart: '+ 插入组件',
         showcaseTitle: '零样本真实成图展示',
-        showcaseSub: '以下全部图片均由引擎原生渲染直出，点击任意卡片可放大查看高清细节。',
+        showcaseSub: '点击任意卡片可放大查看高清细节。',
         filters: [
           ['all', '全部 (8)'],
           ['biology', '生物'],
@@ -453,41 +763,53 @@ export function StreamingDiagram() {
         cards: [
           {file: 'mitosis.png', tags: ['biology'], badge: 'biology', tone: 'teal', title: '有丝分裂全过程', desc: '6 个 CellDivision 专用阶段图元自动折行为紧凑的 3×2 蛇形时间线。', meta: '868 × 390 · 1,648 prompt tok · S 形自动折行'},
           {file: 'aspirin.png', tags: ['chemistry'], badge: 'chemistry', tone: 'violet', title: '阿司匹林有机合成（2D 键线式）', desc: '苯酚 → 水杨酸 → 阿司匹林，按需调用 OpenChemLib 渲染真实 2D 化学键线结构。', meta: '1269 × 429 · 1,255 prompt tok · OpenChemLib'},
-          {file: 'retrovirus.png', tags: ['biology'], badge: 'biology', tone: 'teal', title: 'HIV-1 逆转录病毒复制', desc: 'Place 二维空间排版 + 双层细胞膜与虚线椭圆核膜，自动把细胞外病毒移出膜外。', meta: '558 × 949 · 1,714 prompt tok · Place + 有机隔室'},
-          {file: 'crispr.png', tags: ['biology', 'standalone'], badge: 'core · Tool Call', tone: 'violet', title: 'CRISPR-Cas9（NHEJ vs HDR）', desc: '通过标准 OpenAI 兼容 Function Calling（createFigureToolSchema）生成，29/29 节点一次通过严格 Zod 校验。', meta: '698 × 931 · 1,281 prompt tok · Tool Calling JSON'},
-          {file: 'transformer.png', tags: ['computing'], badge: 'computing', tone: 'blue', title: '原始 Transformer 架构（2017）', desc: 'Encoder / Decoder 双栈，内置 Masked Self-Attn、残差 Add & Norm、正弦位置编码与离散 Softmax 概率柱状图。', meta: '593 × 1324 · 1,254 prompt tok · 裸题直出'},
-          {file: 'baltimore.png', tags: ['biology'], badge: 'biology', tone: 'teal', title: '巴尔的摩病毒分类法（I–VII）', desc: '7 对 1 扇入拓扑，跨列 DNA 通路自动改走行间空白通道并错开密集标签，零穿模零重叠。', meta: '1089 × 1069 · 1,651 prompt tok · 行间走道避障'},
-          {file: 'quantum_teleportation.png', tags: ['computing'], badge: 'quantum + computing', tone: 'blue', title: '量子隐形传态协议与线路', desc: 'EPR 纠缠源、Alice 贝尔基测量、虚线经典通信信道 m1/m2 与 Bob 泡利 X/Z 修正与 Bloch 球。', meta: '1647 × 694 · 1,451 prompt tok · 跨学科组合'},
-          {file: 'krebs_cycle.png', tags: ['chemistry', 'biology'], badge: 'chemistry + biology', tone: 'violet', title: '三羧酸循环（Krebs Cycle）', desc: 'direction="cycle" 8 步环形代谢布局、自动下标化学分子式与底部线粒体净产出注释。', meta: '1115 × 1150 · 1,993 prompt tok · 环形排版'},
+          {file: 'retrovirus.png', tags: ['biology'], badge: 'biology', tone: 'teal', title: 'HIV-1 逆转录病毒复制', desc: '二维空间排版 + 双层细胞膜与虚线椭圆核膜，自动把细胞外病毒移出膜外。', meta: '558 × 949 · 1,714 prompt tok · Place + 有机隔室'},
+          {file: 'crispr.png', tags: ['biology', 'standalone'], badge: 'core · Tool Call', tone: 'violet', title: 'CRISPR-Cas9（NHEJ vs HDR）', desc: '标准 Function Calling 生成，跨隔室连线自动绕行避障。', meta: '698 × 931 · 1,281 prompt tok · Tool Calling JSON'},
+          {file: 'transformer.png', tags: ['computing'], badge: 'computing', tone: 'blue', title: '原始 Transformer 架构（2017）', desc: 'Encoder / Decoder 双栈，流向自适应 Self-Attn、残差 Add & Norm 与 Softmax。', meta: '593 × 1324 · 1,254 prompt tok · 裸题直出'},
+          {file: 'baltimore.png', tags: ['biology'], badge: 'biology', tone: 'teal', title: '巴尔的摩病毒分类法（I–VII）', desc: '7 对 1 扇入拓扑，跨列 DNA 通路自动改走行间通道并避开细胞膜边墙。', meta: '1089 × 1069 · 1,651 prompt tok · 行间走道避障'},
+          {file: 'quantum_teleportation.png', tags: ['computing'], badge: 'quantum + computing', tone: 'blue', title: '量子隐形传态协议与线路', desc: 'EPR 纠缠源、Alice 贝尔基测量、经典通信信道 m1/m2 与 Bob 泡利 X/Z 修正。', meta: '1647 × 694 · 1,451 prompt tok · 跨学科组合'},
+          {file: 'krebs_cycle.png', tags: ['chemistry', 'biology'], badge: 'chemistry + biology', tone: 'violet', title: '三羧酸循环（Krebs Cycle）', desc: 'direction="cycle" 8 步环形代谢布局、环外支流分离与自动下标分子式。', meta: '1115 × 1150 · 1,993 prompt tok · 环形排版'},
         ],
-        qsTitle: '一套引擎，两种接入模式',
-        qsSub: '既可直接对接 React 与 Function Calling，也可接入 OpenUI Lang 流式渲染。',
-        tabStandalone: '独立 JSON / Tool Call',
-        tabOpenui: 'OpenUI Lang 适配层',
+        qsTitle: 'React、Tool Calling、CLI 与 MCP 全场景接入',
+        qsSub: '既可在 React 中流式自愈渲染，也可通过 Node CLI 或标准 MCP Server 无头直出论文级矢量图。',
+        tabStandalone: 'React + Tool Call',
+        tabMcp: 'CLI 与 MCP 服务',
+        tabOpenui: 'OpenUI Lang',
         copy: '复制',
         copied: '已复制',
         close: '关闭',
         snippets: {
           standalone: {
             file: 'crispr.png',
-            cap: '通过 @confocal/open-scientific-ui/core 直接渲染。',
+            cap: '通过 matchDomains 路由并由 @confocal/open-scientific-ui/core 渲染。',
             code: `import { z } from 'zod/v4';
-import { loadScientificRenderer } from '@confocal/open-scientific-ui/core';
+import { matchDomains, loadScientificRenderer } from '@confocal/open-scientific-ui/core';
 
-// 1. 按需加载所需学科
-const renderer = await loadScientificRenderer({ domains: ['biology'] });
+// 1. 双语自动路由至 1-2 个相关学科（仅 ~1.2k prompt tokens）
+const domains = matchDomains(userQuestion);
+const renderer = await loadScientificRenderer({ domains });
 
-// 2. 跨厂商兼容的 JSON Schema（OpenAI / Anthropic / Gemini / Vercel AI SDK）
+// 2. 零冲突跨厂商 JSON Schema（OpenAI / Gemini / Anthropic / Vercel AI SDK）
 const toolParameters = z.toJSONSchema(renderer.toolSchema, {
   unrepresentable: 'any',
 });
-const systemPrompt = renderer.prompt; // 仅 ~1,280 tokens
 
-// 3. 严格校验模型返回的 JSON 并在 React 中直接渲染
-const spec = renderer.schema.parse(toolCallArgs);
-export function Diagram() {
-  return <renderer.Figure spec={spec} />;
+// 3. 支持期刊/暗色主题与流式 partial JSON 防抖渲染
+export function Diagram({ spec, isStreaming }) {
+  return <renderer.Figure spec={spec} theme="journal" streaming={isStreaming} />;
 }`,
+          },
+          mcp: {
+            file: 'aspirin.png',
+            cap: '零浏览器依赖：支持 Node API、命令行 CLI 与标准 stdio MCP Server 直出完整 SVG。',
+            code: `# 1. 将 JSON 场景直接渲染为独立出版级 SVG（含 2D SMILES、标题与图例）
+npx @confocal/open-scientific-ui render figure.json -o figure.svg --theme journal
+
+# 2. 自动化校验零碰撞几何不变量（节点/标签/跨节点穿模检测）
+npx @confocal/open-scientific-ui audit figure.json
+
+# 3. 启动标准 MCP Server（接入 Claude Code / Codex / Cursor / Antigravity）
+npx @confocal/open-scientific-ui mcp`,
           },
           openui: {
             file: 'retrovirus.png',
@@ -515,22 +837,22 @@ export function StreamingDiagram() {
           },
         },
         domTitle: '12 个按需加载 STEM 学科',
-        domSub: '通过 loadScientificRenderer({ domains }) 或子路径静态导入，只加载当前问题相关的 1–2 个学科。',
+        domSub: '通过 matchDomains() + loadScientificRenderer({ domains }) 按需加载当前问题相关的 1–2 个学科。',
         domains: [
-          ['生物学', './biology', '12 种病毒形态、7 种细菌、8 种细胞、6 阶段有丝分裂、细胞器、器官、植物、DNA/RNA、蛋白（Cas9/IgG）、系统发育树与能量金字塔。'],
+          ['生物学', './biology', '12 种病毒形态、7 种细菌、8 种细胞、6 阶段有丝分裂、细胞器、器官、植物、DNA/RNA、蛋白（Cas9/IgG）、进化树与能量金字塔。'],
           ['医学与药理', './medicine', '药物/LNP/疫苗、ECG/EEG/血压/肺活量/量效曲线、MRI/PCR/ELISA/凝胶电泳、突触、肺泡、肾单位与血管。'],
-          ['化学', './chemistry', '按需 OpenChemLib 2D SMILES 结构式、自动下标分子式、元素卡片、Aufbau 玻尔原子（1–118）、轨道、化学键、反应能垒与实验器材。'],
+          ['化学', './chemistry', '按需 OpenChemLib 2D SMILES 结构式、自动下标分子式、元素卡片、玻尔原子（1–118）、轨道、化学键、多步反应能垒与实验器材。'],
           ['材料科学', './materials', 'SC/BCC/FCC/HCP 晶格、石墨烯、纳米管、高分子、导体/半导体/PN 结能带、相图/P-V/应力-应变曲线与热机。'],
-          ['物理', './physics', '透镜、反射镜、色散棱镜、受力矢量、电场与磁场、电磁波/驻波、经典力学、玻尔能级跃迁与基本粒子。'],
-          ['数学与统计', './mathematics', '向量、多边形、坐标系、11 种函数曲线、韦恩图、矩阵、概率分布、3D 几何体、数轴、箱线图/火山图/生存曲线。'],
-          ['计算机与 AI', './computing', 'Transformer 块（Masked Self-Attn + Add & Norm）、带标签注意力热图、词嵌入、1D–4D 张量、Softmax/位置编码/MoE 神经网络层。'],
-          ['电子电路', './electronics', '电阻/电容/电感、4 种二极管、BJT/MOSFET 晶体管、7 种逻辑门、运放、开关、仪表、交直流电源与 PWM/时钟信号。'],
+          ['物理', './physics', '透镜、反射镜、色散棱镜、受力矢量、电场与磁场、电磁波/驻波、经典力学、可指定跃迁能级与基本粒子。'],
+          ['数学与统计', './mathematics', '向量、多边形、坐标系、数据驱动函数曲线、韦恩图、矩阵、概率分布、3D 几何体、数轴、散点/火山/箱线图。'],
+          ['计算机与 AI', './computing', '流向自适应 Transformer 块、注意力热图、词嵌入、1D–4D 张量、Softmax/位置编码/MoE 层与自定义训练曲线。'],
+          ['电子电路', './electronics', '多端口电阻/电容/电感、4 种二极管、BJT/MOSFET 晶体管、7 种逻辑门、运放、开关、仪表、电源与 PWM/时钟信号。'],
           ['天文学', './astronomy', '恒星演化（主序星至黑洞）、行星环、开普勒椭圆轨道、星系星云、航天器、日食月食、红移与引力透镜。'],
           ['地球科学', './earth', '地球/大气/海洋/土壤剖面、板块构造、火山断层、气旋锋面、温室效应、地形地貌与地质层序。'],
-          ['量子计算', './quantum', '10 种量子门（H/X/Y/Z/S/T/CNOT/SWAP/Rx/测量）、Bloch 球、量子比特振幅条与费曼图（QED/β衰变/康普顿）。'],
-          ['工程学', './engineering', 'PID/求和器/被控对象/波德图/阶跃响应、FFT/滤波器/星座图/天线、齿轮/活塞/阀门/透平、风光核水电与电网。'],
+          ['量子计算', './quantum', '多端口量子门（H/X/Y/Z/S/T/CNOT/SWAP/Rx/测量）、Bloch 球、量子比特振幅条与费曼图（QED/β衰变/康普顿）。'],
+          ['工程学', './engineering', '多端口 PID/求和器/被控对象/波德图/阶跃响应、FFT/滤波器/星座图/天线、齿轮/活塞/阀门/透平、风光核水电与电网。'],
         ],
-        footer: '<strong>@confocal/open-scientific-ui</strong> · MITNC-1.0（MIT + 禁止 Claude 使用） · 基于 React、Dagre 与按需 OpenChemLib（可选 OpenUI Lang 适配层）。',
+        footer: '<strong>@confocal/open-scientific-ui</strong> · MITNC-1.0（MIT + 禁止 Claude 使用） · 支持 React、SSR/CLI、MCP 与 OpenUI Lang。',
       },
     };
 
@@ -540,6 +862,15 @@ export function StreamingDiagram() {
 
     function imgPath(file) {
       return `../assets/showcase/${lang}/${file}`;
+    }
+
+    function renderPresetSelect() {
+      const sel = document.getElementById('pgPreset');
+      const cur = sel.value || PRESETS[0].id;
+      sel.innerHTML = PRESETS.map(p =>
+        `<option value="${p.id}">${lang === 'zh' ? p.nameZh : p.nameEn}</option>`
+      ).join('');
+      sel.value = cur;
     }
 
     function renderAll() {
@@ -564,6 +895,7 @@ export function StreamingDiagram() {
         btn.addEventListener('click', () => { filter = btn.dataset.filter; renderGallery(); });
       });
 
+      renderPresetSelect();
       renderGallery();
       renderCodeTab();
 
@@ -630,7 +962,189 @@ export function StreamingDiagram() {
     document.getElementById('lightboxClose').addEventListener('click', closeLb);
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLb(); });
 
+    window.__SCI_PRESETS__ = PRESETS;
+    window.__SCI_I18N__ = i18n;
+    window.__SCI_GET_LANG__ = () => lang;
     renderAll();
+  </script>
+
+  <script type="module">
+    const presets = window.__SCI_PRESETS__;
+    const editor = document.getElementById('pgEditor');
+    const presetSel = document.getElementById('pgPreset');
+    const themeSel = document.getElementById('pgTheme');
+    const dirSel = document.getElementById('pgDir');
+    const canvas = document.getElementById('pgCanvas');
+    const auditPill = document.getElementById('pgAudit');
+    const sizeMeta = document.getElementById('pgSizeMeta');
+    const domPick = document.getElementById('pgDomainPick');
+    const partPick = document.getElementById('pgPartPick');
+
+    editor.value = JSON.stringify(presets[0].spec, null, 2);
+    let lastSvgXml = '';
+    let engine = null;
+    let allParts = [];
+
+    async function loadEngine() {
+      try {
+        engine = await import('./runtime/core.js');
+      } catch {
+        engine = await import('../dist/core.js');
+      }
+      const domNames = Object.keys(engine.domainCatalog);
+      domPick.innerHTML = domNames.map(d => `<option value="${d}">${d}</option>`).join('');
+      allParts = await engine.loadDomains(domNames);
+
+      const updatePartList = async () => {
+        const list = await engine.loadDomain(domPick.value);
+        partPick.innerHTML = list.map(p => `<option value="${p.name}">${p.name}</option>`).join('');
+      };
+      domPick.addEventListener('change', updatePartList);
+      await updatePartList();
+      await renderNow();
+    }
+
+    let timer = 0;
+    async function renderNow() {
+      if (!engine) return;
+      let spec;
+      try {
+        spec = JSON.parse(editor.value);
+      } catch (err) {
+        auditPill.className = 'audit-pill err';
+        auditPill.textContent = 'JSON syntax error';
+        return;
+      }
+      const activeTheme = themeSel.value || spec.theme || 'textbook';
+      const activeSpec = {
+        ...spec,
+        theme: activeTheme,
+        direction: dirSel.value || spec.direction || 'auto',
+      };
+      try {
+        const svgXml = await engine.renderFigureToSvg(activeSpec, {
+          parts: allParts,
+          domains: [],
+          theme: activeTheme,
+          width: 880,
+        });
+        const audit = engine.auditFigureGeometry(activeSpec, allParts, {width: 880});
+        lastSvgXml = svgXml;
+        canvas.style.background = activeTheme === 'dark' ? '#0f172a' : '#ffffff';
+        canvas.innerHTML = svgXml.replace(/<\?xml[^>]*\?>\s*/, '');
+        sizeMeta.textContent = `${audit.width} × ${audit.height} · ${audit.nodeCount} nodes · ${audit.edgeCount} edges`;
+        if (audit.ok) {
+          auditPill.className = 'audit-pill';
+          auditPill.textContent = '✓ Zero Collisions';
+        } else {
+          const issues = audit.nodeOverlaps.length + audit.labelNodeOverlaps.length + audit.labelOverlaps.length + audit.edgeNodeCuts.length;
+          auditPill.className = 'audit-pill warn';
+          auditPill.textContent = `${issues} geometry warning(s)`;
+        }
+      } catch (err) {
+        auditPill.className = 'audit-pill err';
+        auditPill.textContent = String(err?.message || err).slice(0, 48);
+      }
+    }
+
+    function scheduleRender() {
+      clearTimeout(timer);
+      timer = setTimeout(renderNow, 110);
+    }
+
+    presetSel.addEventListener('change', () => {
+      const found = presets.find(p => p.id === presetSel.value);
+      if (found) {
+        editor.value = JSON.stringify(found.spec, null, 2);
+        void renderNow();
+      }
+    });
+    themeSel.addEventListener('change', () => { void renderNow(); });
+    dirSel.addEventListener('change', () => { void renderNow(); });
+    editor.addEventListener('input', scheduleRender);
+
+    document.getElementById('pgCopyJson').addEventListener('click', async (e) => {
+      await navigator.clipboard.writeText(editor.value);
+      const btn = e.currentTarget;
+      const t = window.__SCI_I18N__[window.__SCI_GET_LANG__()];
+      btn.textContent = t.copied;
+      setTimeout(() => (btn.textContent = t.copy), 1200);
+    });
+
+    document.getElementById('pgInsertPart').addEventListener('click', () => {
+      const typeName = partPick.value;
+      if (!typeName) return;
+      try {
+        const spec = JSON.parse(editor.value);
+        if (!Array.isArray(spec.items)) spec.items = [];
+        const id = typeName.toLowerCase() + '_' + (spec.items.length + 1);
+        const props = {label: typeName};
+        if (typeName === 'Molecule') props.smiles = 'c1ccccc1';
+        if (typeName === 'ChemicalFormula') props.formula = 'H2O';
+        if (typeName === 'PeriodicTile') { props.symbol = 'Fe'; props.number = 26; }
+        if (typeName === 'BaseSequence') props.sequence = 'ATGCGA';
+        if (typeName === 'Matrix') props.rows = [[1, 0], [0, 1]];
+        if (typeName === 'Geometry' || typeName === 'CoordinateSystem') props.points = [[0, 0], [1, 1]];
+        if (typeName === 'Geometry') { delete props.points; props.vertices = [[0, 0], [2, 0], [1, 1.7]]; }
+        if (typeName === 'Vector') { props.x = 3; props.y = 2; }
+        if (typeName === 'ForceVector') props.angle = 45;
+        if (typeName === 'Lens') props.kind = 'convex';
+        if (typeName === 'ElectricField') props.sign = '+';
+        if (typeName === 'Orbit') props.eccentricity = 0.5;
+        spec.items.push({type: typeName, id, props});
+        editor.value = JSON.stringify(spec, null, 2);
+        void renderNow();
+      } catch {
+        // ignore if invalid JSON
+      }
+    });
+
+    function downloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    document.getElementById('pgExportSvg').addEventListener('click', () => {
+      if (!lastSvgXml) return;
+      downloadBlob(new Blob([lastSvgXml], {type: 'image/svg+xml;charset=utf-8'}), `${presetSel.value || 'figure'}.svg`);
+    });
+
+    document.getElementById('pgExportPng').addEventListener('click', async () => {
+      if (!lastSvgXml) return;
+      const vb = lastSvgXml.match(/viewBox="([^"]+)"/)?.[1]?.trim().split(/\s+/).map(Number);
+      const w = vb?.[2] || 880, h = vb?.[3] || 560;
+      const url = URL.createObjectURL(new Blob([lastSvgXml], {type: 'image/svg+xml;charset=utf-8'}));
+      try {
+        const img = await new Promise((res, rej) => {
+          const im = new Image();
+          im.onload = () => res(im);
+          im.onerror = rej;
+          im.src = url;
+        });
+        const cv = document.createElement('canvas');
+        cv.width = Math.ceil(w * 2);
+        cv.height = Math.ceil(h * 2);
+        const ctx = cv.getContext('2d');
+        ctx.scale(2, 2);
+        ctx.drawImage(img, 0, 0, w, h);
+        const blob = await new Promise(res => cv.toBlob(res, 'image/png'));
+        if (blob) downloadBlob(blob, `${presetSel.value || 'figure'}@2x.png`);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    });
+
+    loadEngine().catch(err => {
+      auditPill.className = 'audit-pill warn';
+      auditPill.textContent = 'Offline preview mode';
+      console.warn(err);
+    });
   </script>
 </body>
 </html>

@@ -104,35 +104,45 @@ function sampleCurve(fn: (x: number) => number, xMin: number, xMax: number, ySca
 
 const FunctionPlot = defineFigurePart(
   'FunctionPlot',
-  'Canonical mathematical function curve.',
+  'Canonical mathematical function curve or custom [x,y] points.',
   z.object({
     label,
     kind: z.enum([
       'linear', 'quadratic', 'cubic', 'exponential', 'logarithmic',
       'sine', 'cosine', 'sigmoid', 'relu', 'gaussian', 'step',
     ]).optional(),
+    points: z.array(point).optional(),
+    xLabel: z.string().optional(),
+    yLabel: z.string().optional(),
   }),
-  ({kind = 'quadratic'}) => {
+  ({kind = 'quadratic', points, xLabel = 'x', yLabel = 'y'}) => {
     let polyline = '';
-    switch (kind) {
-      case 'linear': polyline = sampleCurve(x => 0.75 * x + 0.15, -1, 1, 52); break;
-      case 'cubic': polyline = sampleCurve(x => x * x * x, -1, 1, 50); break;
-      case 'exponential': polyline = sampleCurve(x => Math.exp(1.6 * x) / 3.2 - 0.1, -1, 1, 34); break;
-      case 'logarithmic': polyline = sampleCurve(x => Math.log(x) / 1.4, 0.08, 1.5, 22); break;
-      case 'sine': polyline = sampleCurve(x => Math.sin(x * Math.PI * 2), -1, 1, 36); break;
-      case 'cosine': polyline = sampleCurve(x => Math.cos(x * Math.PI * 2), -1, 1, 36); break;
-      case 'sigmoid': polyline = sampleCurve(x => 1 / (1 + Math.exp(-5 * x)), -1, 1, 44); break;
-      case 'relu': polyline = sampleCurve(x => Math.max(0, x), -1, 1, 48); break;
-      case 'gaussian': polyline = sampleCurve(x => Math.exp(-4.5 * x * x), -1, 1, 46); break;
-      case 'step': polyline = '-56,0 0,0 0,-42 56,-42'; break;
-      default: polyline = sampleCurve(x => x * x, -1, 1, 48); break;
+    if (points && points.length >= 2) {
+      const xs = points.map(p => Math.abs(p[0])), ys = points.map(p => Math.abs(p[1]));
+      const kx = 54 / (Math.max(...xs) || 1);
+      const ky = 48 / (Math.max(...ys) || 1);
+      polyline = points.map(([x, y]) => `${(x * kx).toFixed(1)},${(-y * ky).toFixed(1)}`).join(' ');
+    } else {
+      switch (kind) {
+        case 'linear': polyline = sampleCurve(x => 0.75 * x + 0.15, -1, 1, 52); break;
+        case 'cubic': polyline = sampleCurve(x => x * x * x, -1, 1, 50); break;
+        case 'exponential': polyline = sampleCurve(x => Math.exp(1.6 * x) / 3.2 - 0.1, -1, 1, 34); break;
+        case 'logarithmic': polyline = sampleCurve(x => Math.log(x) / 1.4, 0.08, 1.5, 22); break;
+        case 'sine': polyline = sampleCurve(x => Math.sin(x * Math.PI * 2), -1, 1, 36); break;
+        case 'cosine': polyline = sampleCurve(x => Math.cos(x * Math.PI * 2), -1, 1, 36); break;
+        case 'sigmoid': polyline = sampleCurve(x => 1 / (1 + Math.exp(-5 * x)), -1, 1, 44); break;
+        case 'relu': polyline = sampleCurve(x => Math.max(0, x), -1, 1, 48); break;
+        case 'gaussian': polyline = sampleCurve(x => Math.exp(-4.5 * x * x), -1, 1, 46); break;
+        case 'step': polyline = '-56,0 0,0 0,-42 56,-42'; break;
+        default: polyline = sampleCurve(x => x * x, -1, 1, 48); break;
+      }
     }
     return glyph(148, 138, <g transform="translate(74 72)">
       {Array.from({length: 7}, (_, i) =>
         <path key={i} stroke="#eaf0f8" d={`M${18 * i - 54} -54v108M-54 ${18 * i - 54}h108`}/>)}
       {axes(62)}
-      <text x={64} y={4} fontSize={11} fontWeight={600} fill="#506583">x</text>
-      <text x={7} y={-58} fontSize={11} fontWeight={600} fill="#506583">y</text>
+      <text x={64} y={4} fontSize={11} fontWeight={600} fill="#506583">{xLabel.slice(0, 6)}</text>
+      <text x={7} y={-58} fontSize={11} fontWeight={600} fill="#506583">{yLabel.slice(0, 6)}</text>
       <polyline points={polyline} fill="none" stroke={blue} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"/>
     </g>);
   },
@@ -189,14 +199,14 @@ const VennDiagram = defineFigurePart(
 
 const Matrix = defineFigurePart(
   'Matrix',
-  'Bracketed 2D matrix.',
+  'Bracketed 2D matrix from 2D rows array.',
   z.object({
     label,
-    values: z.array(z.array(z.union([z.number(), z.string()]))).min(1),
+    rows: z.array(z.array(z.union([z.number(), z.string()]))).min(1),
   }),
-  ({values}) => {
-    const rows = values.slice(0, 5);
-    const cols = Math.min(5, rows.reduce((m, r) => Math.max(m, r.length), 1));
+  ({rows: rawRows}) => {
+    const rows = rawRows.slice(0, 6);
+    const cols = Math.min(6, rows.reduce((m, r) => Math.max(m, r.length), 1));
     const maxLen = rows.reduce((m, r) => Math.max(m, ...r.slice(0, cols).map(v => String(v).length)), 1);
     const cellW = Math.max(26, Math.min(48, maxLen * 9 + 12));
     const cellH = 24;
@@ -217,6 +227,7 @@ const Matrix = defineFigurePart(
       }))}
     </g>);
   },
+  {aliases: {values: 'rows'}},
 );
 
 const Distribution = defineFigurePart(
@@ -366,9 +377,32 @@ const NumberLine = defineFigurePart(
 
 const StatPlot = defineFigurePart(
   'StatPlot',
-  'Scientific statistics plot schematic.',
-  z.object({label, kind: z.enum(['boxplot', 'volcano', 'kaplan_meier', 'scatter']).optional()}),
-  ({kind = 'boxplot'}) => {
+  'Scientific statistics plot schematic (optional custom [x,y] points for scatter/volcano).',
+  z.object({
+    label,
+    kind: z.enum(['boxplot', 'volcano', 'kaplan_meier', 'scatter']).optional(),
+    points: z.array(point).optional(),
+  }),
+  ({kind = 'boxplot', points}) => {
+    if (kind === 'scatter' && points && points.length >= 2) {
+      const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+      const minX = Math.min(...xs), maxX = Math.max(...xs), spanX = maxX - minX || 1;
+      const minY = Math.min(...ys), maxY = Math.max(...ys), spanY = maxY - minY || 1;
+      const scaled = points.map(([x, y]) => [24 + ((x - minX) / spanX) * 110, 80 - ((y - minY) / spanY) * 62] as const);
+      // Least-squares trendline
+      const meanX = scaled.reduce((s, p) => s + p[0], 0) / scaled.length;
+      const meanY = scaled.reduce((s, p) => s + p[1], 0) / scaled.length;
+      const num = scaled.reduce((s, p) => s + (p[0] - meanX) * (p[1] - meanY), 0);
+      const den = scaled.reduce((s, p) => s + (p[0] - meanX) ** 2, 0) || 1;
+      const slope = num / den;
+      const y1 = Math.max(14, Math.min(82, meanY + slope * (24 - meanX)));
+      const y2 = Math.max(14, Math.min(82, meanY + slope * (134 - meanX)));
+      return glyph(152, 100, <g>
+        <path d="M18 12V84H140" fill="none" stroke="#8194ad" strokeWidth={1.5}/>
+        <line x1={24} y1={y1} x2={134} y2={y2} stroke={blue} strokeWidth={1.8} strokeDasharray="4 3"/>
+        {scaled.map(([cx, cy], i) => <circle key={i} cx={cx} cy={cy} r={3} fill={violet}/>)}
+      </g>);
+    }
     switch (kind) {
       case 'volcano':
         return glyph(156, 102, <g>

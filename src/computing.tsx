@@ -67,10 +67,10 @@ function visualSpan(dim: number, min: number, max: number) {
 
 const Tensor = defineFigurePart(
   'Tensor',
-  'Tensor adapting to 1D/2D/3D+ shape.',
-  z.object({label, shape: z.array(z.number().int().positive()).optional()}),
-  ({shape}) => {
-    const dims = shape?.length ? shape : undefined;
+  'Tensor adapting to 1D/2D/3D+ dims (e.g. [1, 512]).',
+  z.object({label, dims: z.array(z.number().int().positive()).optional()}),
+  ({dims: rawDims}) => {
+    const dims = rawDims?.length ? rawDims : undefined;
     const dimensions = dims?.join(' × ');
     const dimWidth = (dimensions?.length ?? 0) * 8.5 + 12;
     const rank = dims?.length ?? 3;
@@ -131,27 +131,46 @@ const Tensor = defineFigurePart(
         {dimensions && <text x={width / 2} y={stackH + 22} textAnchor="middle" fontSize={13} fill={ink}>{dimensions}</text>}
       </g>);
   },
+  {aliases: {shape: 'dims'}},
 );
 
-const TransformerBlock = defineFigurePart('TransformerBlock', 'Transformer stack with residual Add & Norm, optional repeats and cross-attention (adds Masked Self-Attn for decoders).',
-  z.object({label, repeats: z.number().int().positive().optional(), crossAttention: z.boolean().optional()}),
-  ({repeats, crossAttention}) => {
-    const stages: [string, string][] = [['FFN', teal], [crossAttention ? 'Masked Self-Attn' : 'Self-Attn', blue]];
-    if (crossAttention) stages.splice(1, 0, ['Cross-Attn', violet]);
+const TransformerBlock = defineFigurePart('TransformerBlock', 'Transformer stack with residual Add & Norm, optional repeats and cross-attention (automatically aligns internal flow with TB/BT diagram direction).',
+  z.object({
+    label,
+    repeats: z.number().int().positive().optional(),
+    crossAttention: z.boolean().optional(),
+    flow: z.enum(['up', 'down']).optional(),
+  }),
+  ({repeats, crossAttention, flow}, ctx) => {
+    const downward = flow ? flow === 'down' : ctx.direction === 'TB';
+    const baseStages: [string, string][] = [[crossAttention ? 'Masked Self-Attn' : 'Self-Attn', blue], ['FFN', teal]];
+    if (crossAttention) baseStages.splice(1, 0, ['Cross-Attn', violet]);
+    const stages = downward ? baseStages : baseStages.slice().reverse();
     const step = 56;
     const height = stages.length * step + 18;
     const badge = repeats == null ? '' : '×' + repeats;
+    const spinePath = downward
+      ? `M89 4V${height - 4}m-4-5 4 5 4-5`
+      : `M89 ${height - 2}V4m-4 5 4-5 4 5`;
     return glyph(174 + badge.length * 9, height,
       <g fill={ink} fontWeight={600}>
         <rect x={1} y={1} width={168} height={height - 2} rx={14} stroke="#bdcde4" fill="#f5f8fe"/>
-        <path d={`M89 ${height - 2}V4m-4 5 4-5 4 5`} stroke={ink} fill="none" strokeWidth={1.6}/>
-        {stages.map(([name, color], i) => <g key={name} transform={`translate(0 ${i * step + 11})`}>
-          <path d="M89 50H13V11H28m-4-3 4 3-4 3" stroke={color} strokeWidth={1.5} fill="none" strokeLinecap="round" strokeLinejoin="round"/>
-          <rect x={30} y={2} width={118} height={18} rx={5} fill="#fef6df" stroke="#d49f2a" strokeWidth={1.3}/>
-          <text x={89} y={14.5} textAnchor="middle" fontSize={10.5} fill="#7d5809">Add &amp; Norm</text>
-          <rect x={26} y={24} width={126} height={24} rx={6} fill={color}/>
-          <text x={89} y={40} textAnchor="middle" fontSize={12} fill="white">{name}</text>
-        </g>)}
+        <path d={spinePath} stroke={ink} fill="none" strokeWidth={1.6}/>
+        {stages.map(([name, color], i) => downward
+          ? <g key={name} transform={`translate(0 ${i * step + 9})`}>
+              <path d="M89 2H13V41H28m-4-3 4 3-4 3" stroke={color} strokeWidth={1.5} fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+              <rect x={26} y={6} width={126} height={24} rx={6} fill={color}/>
+              <text x={89} y={22} textAnchor="middle" fontSize={12} fill="white">{name}</text>
+              <rect x={30} y={33} width={118} height={18} rx={5} fill="#fef6df" stroke="#d49f2a" strokeWidth={1.3}/>
+              <text x={89} y={45.5} textAnchor="middle" fontSize={10.5} fill="#7d5809">Add &amp; Norm</text>
+            </g>
+          : <g key={name} transform={`translate(0 ${i * step + 11})`}>
+              <path d="M89 50H13V11H28m-4-3 4 3-4 3" stroke={color} strokeWidth={1.5} fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+              <rect x={30} y={2} width={118} height={18} rx={5} fill="#fef6df" stroke="#d49f2a" strokeWidth={1.3}/>
+              <text x={89} y={14.5} textAnchor="middle" fontSize={10.5} fill="#7d5809">Add &amp; Norm</text>
+              <rect x={26} y={24} width={126} height={24} rx={6} fill={color}/>
+              <text x={89} y={40} textAnchor="middle" fontSize={12} fill="white">{name}</text>
+            </g>)}
         <text x={174} y={height / 2 + 4} fontSize={13}>{badge}</text>
       </g>);
   });
@@ -509,9 +528,31 @@ const Security = defineFigurePart(
 
 const MLChart = defineFigurePart(
   'MLChart',
-  'ML training or evaluation chart.',
-  z.object({label, kind: z.enum(['loss', 'overfitting', 'roc', 'confusion', 'gradient_descent']).optional()}),
-  ({kind = 'loss'}) => {
+  'ML training or evaluation chart (optional custom numeric series).',
+  z.object({
+    label,
+    kind: z.enum(['loss', 'overfitting', 'roc', 'confusion', 'gradient_descent']).optional(),
+    series: z.array(z.array(z.number())).optional(),
+  }),
+  ({kind = 'loss', series}) => {
+    if (series?.length && series[0]?.length >= 2) {
+      const all = series.flat().filter(Number.isFinite);
+      const minV = Math.min(...all), maxV = Math.max(...all);
+      const span = maxV - minV || 1;
+      const tones = [blue, coral, teal, violet];
+      return glyph(152, 96, <g>
+        <path d="M18 12V82H142" fill="none" stroke="#8194ad" strokeWidth={1.5}/>
+        {series.slice(0, 4).map((arr, sIdx) => {
+          const pts = arr.map((v, k) => {
+            const x = 22 + (k / Math.max(1, arr.length - 1)) * 116;
+            const y = 78 - ((v - minV) / span) * 60;
+            return `${x.toFixed(1)},${y.toFixed(1)}`;
+          }).join(' ');
+          return <polyline key={sIdx} points={pts} fill="none" stroke={tones[sIdx % tones.length]}
+            strokeWidth={2.3} strokeDasharray={sIdx === 1 ? '5 3' : undefined} strokeLinecap="round" strokeLinejoin="round"/>;
+        })}
+      </g>);
+    }
     switch (kind) {
       case 'overfitting':
         return glyph(152, 96, <g>

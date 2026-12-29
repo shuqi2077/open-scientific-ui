@@ -9,18 +9,18 @@
 <h1 align="center">Open Scientific UI — 生成式科学插图组件库</h1>
 
 <p align="center">
-  <strong>面向 React、LLM Tool Calling 与 OpenUI Lang 的防碰撞教科书级科学矢量绘图引擎。</strong>
+  <strong>面向 React、LLM Tool Calling、MCP 与 OpenUI Lang 的防碰撞出版级科学矢量绘图引擎。</strong>
 </p>
 
 <p align="center">
   <img alt="Domains" src="https://img.shields.io/badge/学科覆盖-12_大_STEM_领域-0d9488?style=flat-square" />
   <img alt="Components" src="https://img.shields.io/badge/组件库-101_组件_%C2%B7_391_形态-2563eb?style=flat-square" />
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.x-3178c6?style=flat-square" />
+  <img alt="Themes" src="https://img.shields.io/badge/主题预设-教材_%C2%B7_期刊_%C2%B7_黑白_%C2%B7_暗色-7c3aed?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/License-MITNC--1.0_(No_Claude)-f59e0b?style=flat-square" />
 </p>
 
 <p align="center">
-  <a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="https://shuqi2077.github.io/open-scientific-ui/docs/">交互式展示首页</a>
+  <a href="./README.md">English</a> · <strong>简体中文</strong> · <a href="https://shuqi2077.github.io/open-scientific-ui/docs/">实时交互式 Playground 与展示页</a>
 </p>
 
 ---
@@ -76,24 +76,25 @@
 
 ## 为什么做 Open Scientific UI？
 
-让 LLM 裸写 `<svg>` 往往会出现坐标漂移、文字与箭头重叠、细胞膜截断标题、化学键角画错等问题。Open Scientific UI 把**语义结构**交给模型，把**几何排版、防碰撞路由和学科图元精度**交给确定性引擎：
+让 LLM 裸写 `<svg>` 往往会出现坐标漂移、文字与箭头重叠、细胞膜截断标题、化学键角画错等问题。Open Scientific UI 把**语义结构**交给模型，把**几何排版、多端口同轴布线、脏输出自愈和学科图元精度**交给确定性引擎：
 
 | 维度 | LLM 裸写 `<svg>` | Open Scientific UI |
 | --- | --- | --- |
-| **防碰撞与布线** | 极易文字重叠、穿模、右侧裁切 | 2D 网格（`Place`）、长链 S 形折行、环形布局、跨列行间走道避障、连线标签与隔室标题避碰 |
-| **学科图元准确度** | 只能画简陋圆圈方块 | 101 个专业组件 · 391 个透明矢量变体（12 种病毒、6 阶段有丝分裂、Cas9、量子门、电子电路等） |
-| **化学结构式** | 键角与原子价态易幻觉 | 真实 SMILES → 按需 **OpenChemLib** 2D 键线式 + 自动下标分子式 |
-| **上下文开销** | 冗长 SVG 代码，重试成本高 | 按需加载单域仅 **~1,200–1,650 prompt tokens**（全量 12 域 ~4,000 tokens） |
-| **生态集成** | 难以复用或校验 | **双层解耦**：零 OpenUI 独立内核（React + JSON/Tool Call）**+ 可选 OpenUI Lang 流式适配层** |
+| **防碰撞与布线** | 极易文字重叠、穿模、右侧裁切 | 内联 `col, row` / `Place` 网格、S 形折行、支流分离环形布局、跨节点自动绕行避障、多端口同轴引脚与细胞膜边墙避让 |
+| **学科图元与数据驱动** | 只能画简陋圆圈方块 | 101 个专业组件 · 391 个矢量形态 + 支持传入真实实验数据序列、矩阵、训练曲线与多步反应能垒 |
+| **化学与科学微排版** | 键角易幻觉，公式纯 ASCII | 真实 SMILES → **OpenChemLib** 2D 键线式、可逆平衡鱼钩箭头（`⇌`）、上下双行反应条件、IUPAC 分子式与指数自动上下标 |
+| **LLM 容错与 Token 开销** | 冗长 SVG，枚举写错即崩 | 双语 `matchDomains()` 按需加载单域仅 **~1,200 tokens** + 非法枚举/类型自动降级自愈 + 流式 partial JSON 稳定渲染 |
+| **全端与无头生态集成** | 难以校验或服务端直出 | **React + Tool Calling**（`./core`）、**零 DOM 服务端 SSR**（`./ssr`）、**CLI 与标准 MCP Server**（`sci-ui`）、**OpenUI Lang**（`./openui`） |
 
 ---
 
 ## 架构分层
 
-- `@confocal/open-scientific-ui/core`：零 OpenUI 依赖纯内核，提供 `<ScientificFigure />`、跨厂商兼容的 `createFigureToolSchema()`（扁平 `type` 枚举 + 显式合并类型化 `props`，适配 OpenAI / Anthropic / Gemini / OpenRouter / Bedrock / Vercel AI SDK）、`createFigurePrompt()`、`loadScientificRenderer()`、按需 `loadDomain()` 与 SVG/PNG 导出。
-- `@confocal/open-scientific-ui/openui`：轻量 OpenUI Lang 适配层（`loadScientificKit`、`createCoreScientificKit`、`buildScientificKit`），`@openuidev/react-lang` 为可选 peer dependency。
-- `@confocal/open-scientific-ui/<domain>`：12 个独立学科子路径，零 OpenUI 依赖，支持完整 Tree-shaking。
-- `@confocal/open-scientific-ui`：全量聚合入口。
+- `@confocal/open-scientific-ui/core`：零 OpenUI 依赖纯内核，提供 `<ScientificFigure />`（内置 `textbook` / `journal` / `monochrome` / `dark` 4 套主题与流式防抖）、零属性冲突的 `createFigureToolSchema()`、中英双语 `matchDomains()`、`auditFigureGeometry()`、`preloadFigure()`、`renderFigureToSvg()` 与带标题/图例的完整 SVG/PNG 导出。
+- `@confocal/open-scientific-ui/ssr`：零 `react-dom`、零浏览器依赖的纯 Node / Edge 无头 SVG 渲染入口。
+- `@confocal/open-scientific-ui/mcp` 与 `sci-ui` CLI：命令行出图工具、零碰撞几何校验器与标准 JSON-RPC 2.0 `stdio` MCP Server。
+- `@confocal/open-scientific-ui/openui`：轻量 OpenUI Lang 流式适配层（`@openuidev/react-lang` 为可选 peer dependency，同时兼容 Zod `>=3.25.0 || ^4.0.0`）。
+- `@confocal/open-scientific-ui/<domain>`：12 个独立学科子路径，支持完整 Tree-shaking。
 
 ---
 
@@ -104,44 +105,54 @@
 ```tsx
 import {z} from 'zod/v4';
 import {
-  ScientificFigure,
-  createFigureToolSchema,
-  createFigurePrompt,
+  matchDomains,
+  loadScientificRenderer,
 } from '@confocal/open-scientific-ui/core';
-import {computing} from '@confocal/open-scientific-ui/computing';
 
-// 1. 生成全平台兼容的 Tool Calling Schema 与极简组件提示词
-export const toolParameters = z.toJSONSchema(createFigureToolSchema(computing), {
+// 1. 中英双语自动路由至 1-2 个相关 STEM 学科（仅 ~1.2k prompt tokens）
+const domains = matchDomains('画出 Transformer 编码器-解码器结构图');
+const renderer = await loadScientificRenderer({domains});
+
+// 2. 生成零冲突跨厂商兼容的 Tool Calling Schema
+export const toolParameters = z.toJSONSchema(renderer.toolSchema, {
   unrepresentable: 'any',
 });
-export const systemPrompt = createFigurePrompt(computing);
+export const systemPrompt = renderer.prompt;
 
-// 2. 直接在 React 中渲染标准 JSON 场景描述
-const spec = {
-  title: 'Transformer',
-  direction: 'LR' as const,
-  items: [
-    {type: 'TransformerBlock', id: 'enc', props: {label: '编码器', repeats: 6}},
-    {type: 'TransformerBlock', id: 'dec', props: {label: '解码器', repeats: 6, crossAttention: true}},
-    {type: 'Connector', props: {from: 'enc', to: 'dec', label: 'Memory (K, V)', tone: 'violet'}},
-  ],
-};
-
-export function Diagram() {
-  return <ScientificFigure spec={spec} parts={computing} />;
+// 3. 在 React 中渲染（支持 journal 期刊色盲安全配色 / dark 暗色主题与流式稳定态）
+export function Diagram({spec, isStreaming}: {spec: any; isStreaming?: boolean}) {
+  return <renderer.Figure spec={spec} theme="journal" streaming={isStreaming} />;
 }
 ```
 
-也可以运行时按学科动态加载：
+### 方式二：服务端无头直出、CLI 与 MCP Server
 
 ```ts
-import {domainCatalog, loadScientificRenderer} from '@confocal/open-scientific-ui/core';
+import {renderFigureToSvg, auditFigureGeometry, loadDomains} from '@confocal/open-scientific-ui/core';
 
-const renderer = await loadScientificRenderer({domains: ['biology', 'chemistry']});
-// renderer.toolSchema | renderer.prompt | renderer.schema | renderer.Figure
+const svgString = await renderFigureToSvg(spec, {
+  domains: ['chemistry'],
+  theme: 'journal', // Okabe-Ito 期刊出版级配色
+});
+
+const parts = await loadDomains(['chemistry']);
+const audit = auditFigureGeometry(spec, parts); // { ok: true, nodeOverlaps: [], edgeNodeCuts: [], ... }
 ```
 
-### 方式二：OpenUI Lang 流式渲染
+命令行与 Agent MCP 直接调用：
+
+```bash
+# 将 JSON 场景（含 2D SMILES、图题与底部图例）直接导出为独立 SVG
+npx @confocal/open-scientific-ui render figure.json -o figure.svg --theme journal
+
+# 自动化校验零碰撞几何不变量
+npx @confocal/open-scientific-ui audit figure.json
+
+# 启动标准 stdio MCP Server（接入 Claude Code / Codex / Cursor / Antigravity）
+npx @confocal/open-scientific-ui mcp
+```
+
+### 方式三：OpenUI Lang 流式渲染
 
 ```tsx
 import {Renderer} from '@openuidev/react-lang';
@@ -151,7 +162,7 @@ const kit = await loadScientificKit({domains: ['computing']});
 const response = `root = ScientificFigure([enc, dec, link], "Transformer")
 enc = TransformerBlock("编码器", 6)
 dec = TransformerBlock("解码器", 6, true)
-link = Connector("enc", "dec", "Memory (K, V)", "arrow", "violet")`;
+link = Connector("enc", "dec", "Memory (K, V)", "", "arrow", "violet")`;
 
 export function StreamingDiagram() {
   return <Renderer library={kit.library} response={response} />;
@@ -160,14 +171,16 @@ export function StreamingDiagram() {
 
 ---
 
-## 导出 SVG / PNG
+## 导出完整 SVG / 高清 PNG
+
+弹窗工具栏内置一键 `SVG` / `PNG` 下载按钮，编程接口同样自动合成图题、当前主题配色与底部图例：
 
 ```ts
 import {serializeFigureSvg, exportFigureSvg, exportFigurePng} from '@confocal/open-scientific-ui/core';
 
 const svgString = serializeFigureSvg(svgElement);
 const svgBlob = exportFigureSvg(svgElement);
-const pngBlob = await exportFigurePng(svgElement, 2); // 2× 高清 PNG
+const pngBlob = await exportFigurePng(svgElement, 2); // 2× 高清 PNG（含标题与图例）
 ```
 
 ## 开源许可与贡献协议

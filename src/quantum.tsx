@@ -1,15 +1,47 @@
 import {z} from 'zod/v4';
-import {blue, coral, defineFigurePart, glyph, gold, ink, label, teal, violet} from './parts.js';
+import {blue, coral, defineFigurePart, glyph, gold, ink, label, teal, violet, type GlyphPort} from './parts.js';
 
 const QuantumGate = defineFigurePart(
   'QuantumGate',
-  'Quantum circuit gate symbol.',
+  'Quantum circuit gate symbol (ports: in, out; for cnot/swap: control, target, control_out, target_out).',
   z.object({
     label,
     kind: z.enum(['h', 'x', 'y', 'z', 's', 't', 'cnot', 'swap', 'measure', 'rx']).optional(),
   }),
-  ({kind = 'h'}) => {
+  ({kind = 'h'}, ctx) => {
+    const vertical = ctx.direction === 'TB' || ctx.direction === 'BT';
+
     if (kind === 'cnot') {
+      if (vertical) {
+        const vPorts: Record<string, GlyphPort> = {
+          control: {x: 24, y: 8, side: 'top'},
+          target: {x: 64, y: 8, side: 'top'},
+          in1: {x: 24, y: 8, side: 'top'},
+          in2: {x: 64, y: 8, side: 'top'},
+          control_out: {x: 24, y: 88, side: 'bottom'},
+          target_out: {x: 64, y: 88, side: 'bottom'},
+          out1: {x: 24, y: 88, side: 'bottom'},
+          out2: {x: 64, y: 88, side: 'bottom'},
+        };
+        return glyph(88, 96, <g stroke={ink} strokeWidth={2.2} fill="none">
+          <line x1={24} y1={8} x2={24} y2={88}/>
+          <line x1={64} y1={8} x2={64} y2={88}/>
+          <line x1={24} y1={48} x2={76} y2={48} stroke={blue} strokeWidth={2.4}/>
+          <circle cx={24} cy={48} r={5.5} fill={blue} stroke="none"/>
+          <circle cx={64} cy={48} r={12} fill="white" stroke={blue} strokeWidth={2.4}/>
+          <line x1={64} y1={36} x2={64} y2={60} stroke={blue} strokeWidth={2.4}/>
+        </g>, vPorts);
+      }
+      const hPorts: Record<string, GlyphPort> = {
+        control: {x: 8, y: 24, side: 'left'},
+        target: {x: 8, y: 64, side: 'left'},
+        in1: {x: 8, y: 24, side: 'left'},
+        in2: {x: 8, y: 64, side: 'left'},
+        control_out: {x: 96, y: 24, side: 'right'},
+        target_out: {x: 96, y: 64, side: 'right'},
+        out1: {x: 96, y: 24, side: 'right'},
+        out2: {x: 96, y: 64, side: 'right'},
+      };
       return glyph(104, 88, <g stroke={ink} strokeWidth={2.2} fill="none">
         <line x1={8} y1={24} x2={96} y2={24}/>
         <line x1={8} y1={64} x2={96} y2={64}/>
@@ -17,17 +49,49 @@ const QuantumGate = defineFigurePart(
         <circle cx={52} cy={24} r={5.5} fill={blue} stroke="none"/>
         <circle cx={52} cy={64} r={12} fill="white" stroke={blue} strokeWidth={2.4}/>
         <line x1={40} y1={64} x2={64} y2={64} stroke={blue} strokeWidth={2.4}/>
-      </g>);
+      </g>, hPorts);
     }
+
     if (kind === 'swap') {
+      if (vertical) {
+        const vPorts: Record<string, GlyphPort> = {
+          in1: {x: 24, y: 8, side: 'top'},
+          in2: {x: 64, y: 8, side: 'top'},
+          out1: {x: 24, y: 88, side: 'bottom'},
+          out2: {x: 64, y: 88, side: 'bottom'},
+        };
+        return glyph(88, 96, <g stroke={ink} strokeWidth={2.2} fill="none" strokeLinecap="round">
+          <line x1={24} y1={8} x2={24} y2={88}/>
+          <line x1={64} y1={8} x2={64} y2={88}/>
+          <line x1={24} y1={48} x2={64} y2={48} stroke={violet} strokeWidth={2.4}/>
+          <path d="M16 40L32 56M32 40L16 56M56 40L72 56M72 40L56 56" stroke={violet} strokeWidth={2.4}/>
+        </g>, vPorts);
+      }
+      const hPorts: Record<string, GlyphPort> = {
+        in1: {x: 8, y: 24, side: 'left'},
+        in2: {x: 8, y: 64, side: 'left'},
+        out1: {x: 96, y: 24, side: 'right'},
+        out2: {x: 96, y: 64, side: 'right'},
+      };
       return glyph(104, 88, <g stroke={ink} strokeWidth={2.2} fill="none" strokeLinecap="round">
         <line x1={8} y1={24} x2={96} y2={24}/>
         <line x1={8} y1={64} x2={96} y2={64}/>
         <line x1={52} y1={24} x2={52} y2={64} stroke={violet} strokeWidth={2.4}/>
         <path d="M44 16L60 32M60 16L44 32M44 56L60 72M60 56L44 72" stroke={violet} strokeWidth={2.4}/>
-      </g>);
+      </g>, hPorts);
     }
+
     if (kind === 'measure') {
+      if (vertical) {
+        return glyph(84, 86, <g stroke={ink} strokeWidth={2.2} fill="none" strokeLinecap="round">
+          <line x1={42} y1={4} x2={42} y2={19}/>
+          <line x1={39} y1={67} x2={39} y2={82} strokeWidth={1.6}/>
+          <line x1={45} y1={67} x2={45} y2={82} strokeWidth={1.6}/>
+          <rect x={16} y={19} width={52} height={48} rx={7} fill="#fef4de" stroke={gold}/>
+          <path d="M26 55A16 16 0 0 1 58 55" stroke={ink} strokeWidth={2}/>
+          <path d="M42 55L54 33m-6 2 6-2 0 6" stroke={coral} strokeWidth={2}/>
+        </g>, {in: {x: 42, y: 4, side: 'top'}, out: {x: 42, y: 82, side: 'bottom'}});
+      }
       return glyph(104, 68, <g stroke={ink} strokeWidth={2.2} fill="none" strokeLinecap="round">
         <line x1={6} y1={34} x2={26} y2={34}/>
         <line x1={78} y1={31} x2={98} y2={31} strokeWidth={1.6}/>
@@ -35,8 +99,9 @@ const QuantumGate = defineFigurePart(
         <rect x={26} y={10} width={52} height={48} rx={7} fill="#fef4de" stroke={gold}/>
         <path d="M36 46A16 16 0 0 1 68 46" stroke={ink} strokeWidth={2}/>
         <path d="M52 46L64 24m-6 2 6-2 0 6" stroke={coral} strokeWidth={2}/>
-      </g>);
+      </g>, {in: {x: 6, y: 34, side: 'left'}, out: {x: 98, y: 34, side: 'right'}});
     }
+
     const labels: Record<string, {text: string; fill: string; stroke: string}> = {
       h: {text: 'H', fill: '#eef4ff', stroke: blue},
       x: {text: 'X', fill: '#fceae5', stroke: coral},
@@ -47,12 +112,20 @@ const QuantumGate = defineFigurePart(
       rx: {text: 'Rx', fill: '#efeafe', stroke: violet},
     };
     const st = labels[kind] ?? labels.h;
+    if (vertical) {
+      return glyph(84, 86, <g>
+        <line x1={42} y1={4} x2={42} y2={19} stroke={ink} strokeWidth={2.2}/>
+        <line x1={42} y1={67} x2={42} y2={82} stroke={ink} strokeWidth={2.2}/>
+        <rect x={18} y={19} width={48} height={48} rx={7} fill={st.fill} stroke={st.stroke} strokeWidth={2.3}/>
+        <text x={42} y={50} textAnchor="middle" fontSize={20} fontWeight={700} fill={st.stroke}>{st.text}</text>
+      </g>, {in: {x: 42, y: 4, side: 'top'}, out: {x: 42, y: 82, side: 'bottom'}});
+    }
     return glyph(104, 68, <g>
       <line x1={6} y1={34} x2={28} y2={34} stroke={ink} strokeWidth={2.2}/>
       <line x1={76} y1={34} x2={98} y2={34} stroke={ink} strokeWidth={2.2}/>
       <rect x={28} y={10} width={48} height={48} rx={7} fill={st.fill} stroke={st.stroke} strokeWidth={2.3}/>
       <text x={52} y={41} textAnchor="middle" fontSize={20} fontWeight={700} fill={st.stroke}>{st.text}</text>
-    </g>);
+    </g>, {in: {x: 6, y: 34, side: 'left'}, out: {x: 98, y: 34, side: 'right'}});
   },
 );
 
@@ -86,7 +159,6 @@ const BlochSphere = defineFigurePart(
       <line x1={-42} y1={0} x2={42} y2={0} stroke="#9db2cd" strokeWidth={1.2}/>
       <text x={0} y={-46} textAnchor="middle" fontSize={10.5} fontWeight={700} fill={ink}>|0⟩</text>
       <text x={0} y={53} textAnchor="middle" fontSize={10.5} fontWeight={700} fill={ink}>|1⟩</text>
-      {/* State vector */}
       <line x1={0} y1={0} x2={tipX - ux * 4} y2={tipY - uy * 4} stroke={coral} strokeWidth={2.6} strokeLinecap="round"/>
       <polygon points={`${tipX},${tipY} ${leftX},${leftY} ${rightX},${rightY}`} fill={coral}/>
       <circle r={2.8} fill={ink}/>
@@ -168,7 +240,6 @@ const Feynman = defineFigurePart(
           <text x={126} y={20} fontSize={11} fontWeight={700} fill={gold}>γ′</text>
         </g>);
       default:
-        // QED electron-electron photon exchange
         return glyph(140, 96, <g strokeLinecap="round" strokeLinejoin="round">
           <path d="M22 82L48 48L22 14" fill="none" stroke={blue} strokeWidth={2.2}/>
           <path d="M118 82L92 48L118 14" fill="none" stroke={blue} strokeWidth={2.2}/>
