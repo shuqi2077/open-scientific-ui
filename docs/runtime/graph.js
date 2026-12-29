@@ -497,6 +497,37 @@ function computeRegionBoxes(nodes, nodeBoxes, regions, g) {
             left = cx - region.minWidth / 2;
             right = cx + region.minWidth / 2;
         }
+        // Expand rounded organic chrome (cell, nucleus, vesicle) if any member corner approaches the curved corner arc
+        if (region.shape === 'cell' || region.shape === 'nucleus' || region.shape === 'vesicle') {
+            let w = right - left, h = bottom - top;
+            const rx = region.shape === 'cell'
+                ? Math.min(68, Math.min(w, h) * 0.24)
+                : Math.min(w / 2, h / 2, Math.max(38, Math.min(w, h) * (region.shape === 'nucleus' ? 0.42 : 0.46)));
+            if (rx > 22) {
+                const cx = (left + right) / 2, cy = (top + bottom) / 2;
+                const innerR = Math.max(8, rx - 8);
+                let maxDeficit = 0;
+                for (const n of region.members) {
+                    const box = nodeBoxes[n];
+                    if (!box)
+                        continue;
+                    const v = getNodeGeometry(nodes[n], box).visual;
+                    const dx = Math.abs(v.x - cx) + v.width / 2 - (w / 2 - rx);
+                    const dy = Math.abs(v.y - cy) + v.height / 2 - (h / 2 - rx);
+                    if (dx > 0 && dy > 0) {
+                        const dist = Math.hypot(dx, dy);
+                        if (dist > innerR)
+                            maxDeficit = Math.max(maxDeficit, dist - innerR);
+                    }
+                }
+                if (maxDeficit > 0) {
+                    const expand = Math.ceil(maxDeficit * 1.15);
+                    left -= expand;
+                    right += expand;
+                    bottom += Math.ceil(expand * 0.65);
+                }
+            }
+        }
         regionBoxes[i] = {
             x: (left + right) / 2,
             y: (top + bottom) / 2,
@@ -1372,37 +1403,69 @@ function arrangeCycle(nodes, edges, regions, available = 720) {
     // Compute preliminary compartment bounds around the core ring so external feeder nodes clear headers cleanly
     const prelimRegions = computeRegionBoxes(nodes, nodeBoxes, regions, null);
     tributaries.forEach((tIdx, k) => {
-        const outEdge = edges.find(e => e.from === tIdx && slotOf[e.to] >= 0);
-        const inEdge = edges.find(e => e.to === tIdx && slotOf[e.from] >= 0);
-        const anchorNode = outEdge ? outEdge.to : inEdge ? inEdge.from : order[0];
-        const slot = Math.max(0, slotOf[anchorNode]);
-        const baseTheta = slotAngles[slot] ?? -Math.PI / 2;
-        const angleShift = outEdge ? -0.22 : 0.22;
-        const theta = baseTheta + angleShift + (k % 2 ? 0.08 : 0);
-        const extraR = Math.max(nodes[tIdx].visualW, nodes[tIdx].visualH) * 0.55 + (compact ? 78 : 102);
-        let tx = (rx + extraR) * Math.cos(theta);
-        let ty = (ry + extraR) * Math.sin(theta);
-        // Ensure external tributary sits completely outside any compartment it does not belong to
+        const outTargets = edges.filter(e => e.from === tIdx && slotOf[e.to] >= 0).map(e => slotOf[e.to]);
+        const inSources = edges.filter(e => e.to === tIdx && slotOf[e.from] >= 0).map(e => slotOf[e.from]);
+        const linkedSlots = outTargets.length ? outTargets : inSources.length ? inSources : [0];
+        let sinSum = 0, cosSum = 0;
+        for (const sl of linkedSlots) {
+            const a = slotAngles[sl] ?? -Math.PI / 2;
+            sinSum += Math.sin(a);
+            cosSum += Math.cos(a);
+        }
+        const meanTheta = (Math.abs(sinSum) < 1e-6 && Math.abs(cosSum) < 1e-6)
+            ? (slotAngles[linkedSlots[0]] ?? -Math.PI / 2)
+            : Math.atan2(sinSum, cosSum);
+        const angleShift = outTargets.length ? -0.18 : 0.18;
+        const baseExtraR = Math.max(nodes[tIdx].visualW, nodes[tIdx].visualH) * 0.55 + (compact ? 84 : 112);
         const myRegion = nodes[tIdx].regionId ?? -1;
-        prelimRegions.forEach((rb, rIdx) => {
-            if (!rb || !rb.width || rIdx === myRegion)
-                return;
-            const halfW = rb.width / 2 + nodes[tIdx].visualW / 2 + 24;
-            const halfH = rb.height / 2 + nodes[tIdx].visualH / 2 + 28;
-            if (Math.abs(tx - rb.x) < halfW && Math.abs(ty - rb.y) < halfH) {
-                if (Math.abs(Math.sin(theta)) >= Math.abs(Math.cos(theta))) {
-                    ty = theta < 0 ? rb.y - halfH : rb.y + halfH;
+        const candidateCoords = (angOff, radAdd) => {
+            const theta = meanTheta + angleShift + angOff;
+            let tx = (rx + baseExtraR + radAdd) * Math.cos(theta);
+            let ty = (ry + baseExtraR + radAdd) * Math.sin(theta);
+            prelimRegions.forEach((rb, rIdx) => {
+                if (!rb || !rb.width || rIdx === myRegion)
+                    return;
+                const halfW = rb.width / 2 + nodes[tIdx].visualW / 2 + 24;
+                const halfH = rb.height / 2 + nodes[tIdx].visualH / 2 + 28;
+                if (Math.abs(tx - rb.x) < halfW && Math.abs(ty - rb.y) < halfH) {
+                    if (Math.abs(Math.sin(theta)) >= Math.abs(Math.cos(theta))) {
+                        ty = Math.sin(theta) < 0 ? rb.y - halfH : rb.y + halfH;
+                    }
+                    else {
+                        tx = Math.cos(theta) < 0 ? rb.x - halfW : rb.x + halfW;
+                    }
                 }
-                else {
-                    tx = Math.cos(theta) < 0 ? rb.x - halfW : rb.x + halfW;
+            });
+            return { x: tx, y: ty };
+        };
+        let chosen = candidateCoords(k % 2 ? 0.06 : -0.06, 0);
+        const w = nodes[tIdx].visualW, h = nodes[tIdx].visualH;
+        let foundClean = false;
+        for (const radAdd of [0, 62, 124]) {
+            for (const angOff of [0, 0.26, -0.26, 0.52, -0.52, 0.78, -0.78, 1.04, -1.04]) {
+                const pt = candidateCoords(angOff, radAdd);
+                const candBox = { x: pt.x, y: pt.y, width: w, height: h };
+                let collides = false;
+                for (const existing of nodeBoxes) {
+                    if (existing && boxOverlapArea(candBox, existing, 18) > 0) {
+                        collides = true;
+                        break;
+                    }
+                }
+                if (!collides) {
+                    chosen = pt;
+                    foundClean = true;
+                    break;
                 }
             }
-        });
+            if (foundClean)
+                break;
+        }
         nodeBoxes[tIdx] = {
-            x: tx,
-            y: ty,
-            width: nodes[tIdx].visualW,
-            height: nodes[tIdx].visualH,
+            x: chosen.x,
+            y: chosen.y,
+            width: w,
+            height: h,
             topInset: 0,
         };
     });

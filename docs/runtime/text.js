@@ -178,11 +178,11 @@ export function normalizeSciText(raw) {
         .replace(/<->/g, '↔')
         .replace(/(^|[\sA-Za-z0-9)\]}⟩])->(?=[A-Za-z0-9(\[{\s|⟨]|$)/g, '$1→');
 }
-// Match cohesive tokens: whitespace, Dirac kets/bras, compact math sets, Latin/formula words (with internal apostrophes/carets), or other runs
-const WORD_TOKEN_RE = /\s+|\|[^|\s⟩]{1,6}⟩|⟨[^|\s⟨]{1,6}\||\{[0-9,\s.-]{1,10}\}|[\p{Script=Latin}\p{Number}_^'’′+-]+|[^\s\p{Script=Latin}\p{Number}]+/gu;
+// Match cohesive tokens: whitespace, Dirac kets/bras, compact math sets, Latin/formula words (with internal apostrophes/carets/dashes), or other runs
+const WORD_TOKEN_RE = /\s+|\|[^|\s⟩]{1,6}⟩|⟨[^|\s⟨]{1,6}\||\{[0-9,\s.-]{1,10}\}|[\p{Script=Latin}\p{Number}_^'’′+\u2011\u2013-]+|[^\s\p{Script=Latin}\p{Number}]+/gu;
 function splitCompoundLatin(token) {
     // Split after internal hyphens, en-dashes, slashes, or middle dots before falling back to character split
-    const parts = token.match(/[^-–/·]+[-–/·]?/gu);
+    const parts = token.match(/[^-–‑/·]+[-–‑/·]?/gu);
     return parts && parts.length > 1 ? parts : [token];
 }
 function rebalanceOrphanLine(lines, limit, size) {
@@ -198,21 +198,29 @@ function rebalanceOrphanLine(lines, limit, size) {
     const prevGr = toGraphemes(prev);
     if (prevGr.length < 5)
         return;
-    // Do not split inside an ASCII word at the tail of prev
-    if (/[A-Za-z0-9]$/.test(prev) && /^[A-Za-z0-9]/.test(last))
+    if (/[\p{Script=Latin}\p{Number}]$/u.test(prev) && /^[\p{Script=Latin}\p{Number}]/u.test(last))
         return;
-    const moveCount = prevGr.length >= 6 && lastGr.length === 1 ? 2 : 1;
-    const headGr = prevGr.slice(0, prevGr.length - moveCount);
-    const movedGr = prevGr.slice(prevGr.length - moveCount);
-    if (!headGr.length)
-        return;
-    if (noLineEnd.test(headGr[headGr.length - 1]) || noLineStart.test(movedGr[0]))
-        return;
-    const newPrev = headGr.join('').trimEnd();
-    const newLast = movedGr.join('') + last;
-    if (newPrev && measureRich(newLast, size) <= limit) {
-        lines[lastIdx - 1] = newPrev;
-        lines[lastIdx] = newLast;
+    const candidates = prevGr.length >= 6 && lastGr.length === 1 ? [2, 1] : [1];
+    for (const moveCount of candidates) {
+        const headGr = prevGr.slice(0, prevGr.length - moveCount);
+        const movedGr = prevGr.slice(prevGr.length - moveCount);
+        if (!headGr.length)
+            continue;
+        // Never slice through the middle of a Latin/number token (e.g. "Schmit" | "t羧")
+        if (/[\p{Script=Latin}\p{Number}]/u.test(headGr[headGr.length - 1]) && /[\p{Script=Latin}\p{Number}]/u.test(movedGr[0])) {
+            continue;
+        }
+        const newPrev = headGr.join('').trimEnd();
+        const newLast = (movedGr.join('') + last).trimStart();
+        if (!newPrev || !newLast)
+            continue;
+        if (noLineEnd.test(newPrev[newPrev.length - 1]) || noLineStart.test(newLast[0]))
+            continue;
+        if (measureRich(newLast, size) <= limit) {
+            lines[lastIdx - 1] = newPrev;
+            lines[lastIdx] = newLast;
+            return;
+        }
     }
 }
 export function typeset(text, limit, size = 15) {
@@ -234,15 +242,16 @@ export function typeset(text, limit, size = 15) {
             line += line ? piece : piece.trimStart();
         };
         for (const token of paragraph.match(WORD_TOKEN_RE) ?? []) {
+            const isLatinToken = /^[\p{Script=Latin}\p{Number}_^'’′+\u2011\u2013-]+$/u.test(token);
             const isAtomicUnit = /^\s+$/u.test(token) ||
                 /^\|.+⟩$/u.test(token) ||
                 /^⟨.+\|$/u.test(token) ||
                 /^\{[0-9,\s.-]+\}$/u.test(token) ||
-                /^[\p{Script=Latin}\p{Number}_^'’′+-]+$/u.test(token);
+                isLatinToken;
             if (isAtomicUnit && measureRich(token, size) <= limit) {
                 append(token);
             }
-            else if (/^[\p{Script=Latin}\p{Number}_^'’′+-]+$/u.test(token)) {
+            else if (isLatinToken) {
                 const subparts = splitCompoundLatin(token);
                 for (const sub of subparts) {
                     if (measureRich(sub, size) <= limit) {

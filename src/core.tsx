@@ -289,7 +289,7 @@ export function createFigurePrompt(selectedParts: readonly FigurePart[] = []): s
   const partMap = createPartMap(selectedParts);
   const lines = [
     'Scientific figure JSON spec: { title?, direction?: "auto"|"LR"|"TB"|"BT"|"cycle", theme?: "textbook"|"journal"|"monochrome"|"dark", items: [{ type, id?, col?, row?, props }] }.',
-    'Give each part a short unique `id` and reference it from Connector/Compartment. Set `col, row` (>= 0) directly on items (or via `Place`) for 2D scenes and `Compartment` (shape="cell"|"nucleus"|"vesicle"|"box") for enclosing regions.',
+    'Give each part a short unique `id` and reference it from Connector/Compartment. Set `col, row` (>= 0) on items for 2D grid scenes (omit `col, row` when direction="cycle"), and use `Compartment` (shape="cell"|"nucleus"|"vesicle"|"box") for enclosing regions.',
     'Directives:',
     ...Object.values(directiveSpecs).map(d => `- ${d.name}({ ${formatPropsSignature(d.props.shape)} }): ${d.description}`),
     'Parts:',

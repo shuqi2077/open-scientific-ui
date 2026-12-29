@@ -483,11 +483,11 @@ export function scene(elements, parts, options = {}) {
 }
 export function position(data, direction, available) {
     const { nodes, edges, regions, hasPlacements } = data;
-    if (hasPlacements) {
-        return arrange(nodes, edges, regions, 'spatial', available, false);
-    }
     if (direction === 'cycle') {
         return arrange(nodes, edges, regions, 'cycle', available, false);
+    }
+    if (hasPlacements) {
+        return arrange(nodes, edges, regions, 'spatial', available, false);
     }
     const forAxis = (axis) => {
         const adjusted = axis === 'TB' || axis === 'BT'

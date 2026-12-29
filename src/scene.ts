@@ -515,11 +515,11 @@ export function scene(
 export type {Direction};
 export function position(data: ReturnType<typeof scene>, direction: Direction, available: number) {
   const {nodes, edges, regions, hasPlacements} = data;
-  if (hasPlacements) {
-    return arrange(nodes, edges, regions, 'spatial', available, false);
-  }
   if (direction === 'cycle') {
     return arrange(nodes, edges, regions, 'cycle', available, false);
+  }
+  if (hasPlacements) {
+    return arrange(nodes, edges, regions, 'spatial', available, false);
   }
   const forAxis = (axis: 'LR' | 'TB' | 'BT') => {
     const adjusted = axis === 'TB' || axis === 'BT'
